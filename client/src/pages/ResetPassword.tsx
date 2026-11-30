@@ -7,9 +7,10 @@ import { peekDestination } from '../lib/destination'
 
 // Where a finished reset should send the user: the page they were on when the flow
 // started (remembered by the sign-in gate), else /account. Never the homepage.
-// The remembered destination is kept (not cleared here) — after the reset the user
-// still has to sign in, and that sign-in should land them where they were headed.
+// The `?passwordReset=success` flag tells the sign-in card to show the "password
+// reset — sign in with your new password" notice (spec: /login?passwordReset=success).
 const backTo = () => peekDestination() || '/account'
+const withNotice = (path: string) => `${path}${path.includes('?') ? '&' : '?'}passwordReset=success`
 
 type Stage = 'checking' | 'set' | 'done' | 'expired'
 
@@ -20,6 +21,7 @@ export default function ResetPassword() {
   const [stage, setStage] = useState<Stage>('checking')
   const [msg, setMsg] = useState('')
   const [pw, setPw] = useState({ password: '', confirm: '' })
+  const [show, setShow] = useState(false)
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
@@ -109,9 +111,17 @@ export default function ResetPassword() {
           {msg && <p role="alert" className="auth-error" style={{ marginTop: 12 }}>{msg}</p>}
           <form onSubmit={submit} noValidate className="auth-form">
             <label className="auth-field"><span className="sr-block">New password</span>
-              <input type="password" autoFocus autoComplete="new-password" value={pw.password} onChange={(e) => setPw((x) => ({ ...x, password: e.target.value }))} /></label>
+              <span className="auth-pw">
+                <input type={show ? 'text' : 'password'} autoFocus autoComplete="new-password" value={pw.password} onChange={(e) => setPw((x) => ({ ...x, password: e.target.value }))} />
+                <button type="button" onClick={() => setShow((s) => !s)} className="auth-pw-toggle" aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button>
+              </span>
+            </label>
             <label className="auth-field"><span className="sr-block">Confirm password</span>
-              <input type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw((x) => ({ ...x, confirm: e.target.value }))} /></label>
+              <span className="auth-pw">
+                <input type={show ? 'text' : 'password'} autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw((x) => ({ ...x, confirm: e.target.value }))} />
+                <button type="button" onClick={() => setShow((s) => !s)} className="auth-pw-toggle" aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button>
+              </span>
+            </label>
             <button type="submit" className="auth-submit" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
           </form>
         </div>
@@ -122,10 +132,10 @@ export default function ResetPassword() {
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M20 6 9 17l-5-5" /></svg>
           </div>
           <h2 className="auth-title">Password updated</h2>
-          <p className="auth-intro">Your password has been changed. Sign in with it to continue where you left off.</p>
-          {/* go where the user was before the flow started (the sign-in gate there will
-              take the new sign-in); fall back to /account when there is none */}
-          <Link to={backTo()} className="auth-submit" style={{ display: 'inline-flex', width: 'auto', padding: '0 22px', marginTop: 8 }}>Continue</Link>
+          <p className="auth-intro">Your password has been reset. You can sign in with it now.</p>
+          {/* go where the user was before the flow started (the sign-in gate there resumes
+              the journey), carrying the reset-success notice; fall back to /account */}
+          <Link to={withNotice(backTo())} className="auth-submit" style={{ display: 'inline-flex', width: 'auto', padding: '0 22px', marginTop: 8 }}>Sign in</Link>
         </div>
       )}
       {stage === 'expired' && (

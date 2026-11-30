@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import {
   passwordProblem,
@@ -9,9 +10,13 @@ import {
   signUp,
   verifyCode,
 } from '../lib/auth'
-import { clearDestination, rememberDestination } from '../lib/destination'
+import { forwardIfPending, rememberDestination } from '../lib/destination'
+import OtpInput from './OtpInput'
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'code' | 'code-verify' | 'sent'
+
+// Spec: cap OTP verification at 5 attempts, then force a fresh code.
+const MAX_OTP_ATTEMPTS = 5
 
 const Arrow = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -34,6 +39,7 @@ export default function SignIn({
   initialMode?: Mode
 }) {
   const { setUser, ensure } = useAuth()
+  const nav = useNavigate()
   const [mode, setMode] = useState<Mode>(initialMode)
   const [f, setF] = useState({ name: '', email: '', password: '', confirm: '', code: '' })
   const [show, setShow] = useState(false)
@@ -41,6 +47,16 @@ export default function SignIn({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [cooldown, setCooldown] = useState(0)
+  // spec: max 5 OTP checks per code — then the shopper must request a fresh one
+  const [otpTries, setOtpTries] = useState(0)
+
+  // ?passwordReset=success (arrived from the reset flow): one-time confirmation notice
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).get('passwordReset')) return
+    const u = new URL(window.location.href); u.searchParams.delete('passwordReset')
+    window.history.replaceState(null, '', u.pathname + u.search)
+    setNotice('Your password has been reset. Sign in with your new password.')
+  }, [])
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setF((x) => ({ ...x, [k]: k === 'code' ? e.target.value.replace(/\D/g, '') : e.target.value }))
@@ -56,7 +72,7 @@ export default function SignIn({
     return () => clearTimeout(t)
   }, [cooldown])
 
-  const go = (m: Mode) => { setMode(m); setError(''); setNotice('') }
+  const go = (m: Mode) => { setMode(m); setError(''); setNotice(''); if (m !== 'code-verify') setOtpTries(0) }
   const emailOk = () => /^\S+@\S+\.\S+$/.test(f.email.trim())
   const attempt = async (fn: () => Promise<unknown>) => {
     setError('')
@@ -65,11 +81,12 @@ export default function SignIn({
   }
   const done = (u: { id: string; email?: string } | null) => {
     if (!u) { setUser(null); onDone?.(null); return }
-    // Finished in-page (password / code): the shopper never left, so the remembered
-    // destination is satisfied — clear it so a later email link can't forward on stale state.
-    clearDestination()
     setUser({ id: u.id, email: u.email || '', name: (u as { user_metadata?: { full_name?: string } }).user_metadata?.full_name })
     onDone?.(u)
+    // Resume the journey: if a destination was remembered (checkout gate, or a reset
+    // that bounced them to the sign-in page), carry them back to it now. No-op when
+    // they're already on that page or there's nothing pending.
+    forwardIfPending(nav)
   }
 
   const submit = (e: React.FormEvent) => {
@@ -118,13 +135,24 @@ export default function SignIn({
     if (mode === 'code') {
       return attempt(async () => {
         await sendCode(f.email)
+        setOtpTries(0)
         setMode('code-verify')
         setCooldown(60)
       })
     }
     if (mode === 'code-verify') {
+      if (otpTries >= MAX_OTP_ATTEMPTS)
+        return setError('Too many code attempts — please request a new code.')
       if (!/^\d{6,8}$/.test(f.code)) return setError('Enter the code from the email.')
-      return attempt(async () => done(await verifyCode(f.email, f.code)))
+      setOtpTries((n) => n + 1)
+      return attempt(async () => {
+        try {
+          done(await verifyCode(f.email, f.code))
+        } catch (e) {
+          // wrong/expired: stay on this screen with a fresh-code escape hatch, no page reload
+          throw e
+        }
+      })
     }
   }
 
@@ -203,8 +231,17 @@ export default function SignIn({
               <input type={show ? 'text' : 'password'} autoComplete="new-password" value={f.confirm} onChange={set('confirm')} /></label>
           )}
           {mode === 'code-verify' && (
-            <label className="auth-field"><span className={fieldLabel}>6-digit code</span>
-              <input inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={8} value={f.code} onChange={set('code')} placeholder="••••••" className="auth-code" /></label>
+            <div className="auth-field">
+              <span className={fieldLabel}>6-digit code</span>
+              <OtpInput
+                value={f.code}
+                onChange={(v) => setF((x) => ({ ...x, code: v }))}
+                disabled={busy || otpTries >= MAX_OTP_ATTEMPTS}
+              />
+              {otpTries >= MAX_OTP_ATTEMPTS && (
+                <p role="alert" className="auth-error">Too many attempts — request a new code and try again.</p>
+              )}
+            </div>
           )}
 
           {error && <p role="alert" className="auth-error">{error}</p>}
@@ -228,9 +265,9 @@ export default function SignIn({
             </button>
           )}
 
-          <button type="submit" disabled={busy} className="auth-submit">
+          <button type="submit" disabled={busy || (mode === 'code-verify' && otpTries >= MAX_OTP_ATTEMPTS)} className="auth-submit">
             {busy ? <><span className="auth-spinner" aria-hidden="true" /> Please wait…</> :
-              <span>{[{ signin: 'Sign in', signup: 'Create account', forgot: 'Email me a reset link', code: 'Email me a code', 'code-verify': 'Sign in' } as const][mode]} <Arrow /></span>}
+              <span>{[{ signin: 'Sign in', signup: 'Create account', forgot: 'Email me a reset link', code: 'Email me a code', 'code-verify': 'Verify code' } as const][mode]} <Arrow /></span>}
           </button>
 
           <div className="auth-switch">
@@ -240,9 +277,16 @@ export default function SignIn({
             {mode === 'code-verify' && (
               <>
                 <button type="button" className="auth-link" onClick={() => go('code')}>Use a different email</button>
+                {/* Resend (spec): a new code supersedes the old one and the attempt counter resets */}
                 <button type="button" disabled={cooldown > 0 || busy}
-                  onClick={() => attempt(async () => { await sendCode(f.email); setCooldown(60) })} className="auth-link">
-                  {cooldown ? `Send again in ${cooldown}s` : 'Send a new code'}
+                  onClick={() => attempt(async () => {
+                    await sendCode(f.email)
+                    setF((x) => ({ ...x, code: '' }))
+                    setOtpTries(0)
+                    setError('')
+                    setCooldown(60)
+                  })} className="auth-link">
+                  {cooldown ? `Resend code in ${cooldown}s` : 'Didn’t receive the code? Resend'}
                 </button>
               </>
             )}

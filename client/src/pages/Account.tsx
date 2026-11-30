@@ -134,7 +134,7 @@ export default function Account() {
             </div>
             <div className="acct-bar-actions">
               <button className="s-btn ghost sm" onClick={() => nav('/shop')}>Continue shopping</button>
-              <button className="s-btn ghost sm" onClick={() => signOut().catch(() => {})}>Sign out</button>
+              <button className="s-btn ghost sm" onClick={() => signOut().then(() => nav('/')).catch(() => {})}>Sign out</button>
             </div>
           </div>
 

@@ -136,6 +136,23 @@ Change these in *Authentication → URLs* and *Authentication → Templates*:
    changed.
    ```
 
+3. **Security settings** (Authentication → Providers → Email + Sessions), the
+   dashboard side of the spec's OTP / reset-token requirements:
+
+   | Setting | Value | Why |
+   |---|---|---|
+   | **Password reset expires in** | `0.5` hours (30 min) | spec: reset links expire within 15–30 min; single-use is built in (a used token_hash can't be re-verified) |
+   | **Email OTP expiry** | `1` hour (minimum the platform allows) | Supabase's floor is 1h; the *app* additionally caps verification at 5 attempts per code and forces a fresh code (resending invalidates the old one server-side), which is what bounds real exposure |
+   | **Rate limits** → "Verify OTP" | `30` requests / 5 min | bounds brute-force against any code; the app's 60s resend cooldown + Supabase's per-email send limit stack on top |
+   | **Sessions → Allow multiple active sessions** | leave as-is | after a password reset Supabase ends the recovery session; the customer signs in fresh (spec: "invalidate existing sessions after password reset") |
+   | **Sessions → Refresh token rotation** | on (default) | renews credentials per use; limits replay of a stolen token |
+
+   Everything else in the spec's OTP list (six-digit codes, six-box input with
+   focus progression / paste / backspace, 60-second resend cooldown, 5-attempt
+   cap, no plain-text storage) lives in the app: `OtpInput.tsx`, `SignIn.tsx`,
+   and Supabase's own token store (OTP hashes are generated and validated
+   server-side; the app never sees or stores a code after it's verified).
+
 ## 2. Backend — two ways to run it (your choice)
 
 The API logic lives once, in `server/src/*.js` (db, checkout, razorpay, email,

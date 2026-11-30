@@ -65,7 +65,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (!live) return
         const hydrated = saved && saved.length ? await rehydrateBag(saved) : []
         if (!live) return
-        if (hydrated.length) setItems((local) => mergeBag(local, hydrated))
+        if (hydrated.length) {
+          const merged = mergeBag(items, hydrated)
+          setItems(merged)
+          // Persist the MERGED bag (guest + saved) so nothing on either side is lost,
+          // and the account immediately becomes the source of truth on any device.
+          saveSavedBag(merged.map((i) => ({ slug: i.product.slug, size: i.size, qty: i.qty }))).catch(() => {})
+        } else {
+          // Guest bag → account: no saved cart yet, so upload this device's items on
+          // sign-in (spec §C: "associate the guest cart with the authenticated account").
+          saveSavedBag(items.map((i) => ({ slug: i.product.slug, size: i.size, qty: i.qty }))).catch(() => {})
+        }
       } catch {
         /* bag table missing / API down — keep the local bag, still mark synced */
       }

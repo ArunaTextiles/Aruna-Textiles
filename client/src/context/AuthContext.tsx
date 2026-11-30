@@ -47,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
   const tidyUrl = () => {
     const url = new URL(window.location.href)
-    ;['code', 'token_hash', 'type', 'error_code', 'error_description'].forEach((k) => url.searchParams.delete(k))
+    ;['code', 'token_hash', 'type', 'error_code', 'error_description', 'next', 'passwordReset'].forEach((k) => url.searchParams.delete(k))
     window.history.replaceState(null, '', url.pathname + (url.search || ''))
   }
 
