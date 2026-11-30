@@ -285,10 +285,18 @@
 
 
 
-/* ---------- collection page: image behind the heading text ---------- */
+/* ---------- collection page: image behind the heading text ----------
+   The banner bleeds to the very top of the page (behind the fixed nav), so its
+   top padding must always clear the header. --shop-nav mirrors the dark
+   header's real .nav-inner height (96 / 84 / 72px), guaranteeing the kicker
+   + heading sit comfortably below the bar at every width instead of under it. */
+:root { --shop-nav: 96px; }
+@media (max-width: 1180px) { :root { --shop-nav: 84px; } }
+@media (max-width: 760px)  { :root { --shop-nav: 72px; } }
+
 .shop-hero {
   position: relative;
-  padding: clamp(72px, 11vh, 150px) 0 clamp(48px, 7vw, 96px);
+  padding: calc(var(--shop-nav) + clamp(28px, 4.5vh, 56px)) 0 clamp(48px, 7vw, 96px);
   overflow: hidden;
   background: var(--sand);
 }
@@ -318,9 +326,11 @@
 .shop-hero h2 em { color: var(--brass); }
 .shop-hero .lead { margin: 16px 0 0; max-width: 52ch; color: rgba(246,240,228,.88); }
 
-/* banner reaches the very top of the page (behind the fixed nav) */
+/* banner reaches the very top of the page (behind the fixed nav); the hero's own
+   padding provides all the clearance, so the generic .wrap top padding is off here */
 .shop-page { padding-top: 0; }
-.shop-page .wrap { padding-top: clamp(20px, 2.4vw, 36px); }
+.shop-page .wrap { padding-top: 0; }
+.shop-hero .wrap { padding-top: 0; }
 
 /* ---------- product page: same dark-vignette banner + transparent nav ---------- */
 .product-page { padding-top: 0; }
