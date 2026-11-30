@@ -12,12 +12,18 @@ let client: SupabaseClient | null = null
 export function supabase(): SupabaseClient {
   if (!client && hasSupabase) client = createClient(url, key, {
     auth: {
-      persistSession: true, autoRefreshToken: true, detectSessionInUrl: true,
+      persistSession: true, autoRefreshToken: true,
       // Implicit flow (NOT pkce): confirmation / magic / reset emails carry a self-contained
       // ?token_hash=… link that Supabase verifies server-side, so it signs the user in in ANY
       // browser or profile — not just the one that created the account. (PKCE links only work in
       // the originating profile, because the code_verifier lives in that profile's storage.)
       flowType: 'implicit',
+      // detectSessionInUrl is OFF deliberately: the automatic exchange raced the explicit
+      // verifyEmailLink() calls and "consumed" recovery tokens before the reset form could
+      // read them ("clicking the link signs me in but the reset form never shows"). All
+      // token_hash links (signup / magic / recovery) are now verified explicitly in
+      // AuthContext / ResetPassword, so we control exactly when and how each one lands.
+      detectSessionInUrl: false,
       storageKey: AUTH_STORAGE_KEY,
     },
   })

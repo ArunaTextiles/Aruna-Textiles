@@ -2,7 +2,8 @@
 // Supabase (RLS restricts it to user_id = auth.uid()); falls back to the last order stored
 // in the session so the screens still render even when the database is slow.
 import { hasSupabase, supabase } from './supabase'
-import type { Order } from './types'
+import { api } from './api'
+import type { CartItem, Order } from './types'
 
 const SESSION_KEY = 'aruna-last-order'
 
@@ -131,4 +132,84 @@ export async function accessToken() {
   if (!hasSupabase) return ''
   const { data } = await supabase().auth.getSession()
   return data.session?.access_token || ''
+}
+
+// ── saved bag + checkout details (Supabase, cross-device — db/006_customer_bag.sql) ──
+// Mirrors the Kridhya reference (loadCart/saveCart/loadProfile/saveProfile): the exact
+// items a shopper entered before signing in are stored on their account, so on any
+// device / browser profile after sign-in the bag is waiting. RLS scopes every row
+// to auth.uid() — the anon key can't read or write other people's data.
+
+export interface SavedBagItem { slug: string; size?: string; qty: number }
+
+/** The signed-in user's id, or null when there is no live session. */
+async function sessionUserId(): Promise<string | null> {
+  const { data } = await supabase().auth.getSession()
+  return data.session?.user?.id || null
+}
+
+export async function loadSavedBag(): Promise<SavedBagItem[] | null> {
+  if (!hasSupabase) return null
+  const userId = await sessionUserId()
+  if (!userId) return null
+  const { data } = await supabase().from('carts').select('items').eq('user_id', userId).maybeSingle()
+  return Array.isArray(data?.items) ? (data.items as SavedBagItem[]) : []
+}
+
+export async function saveSavedBag(items: SavedBagItem[]): Promise<void> {
+  if (!hasSupabase) return
+  const userId = await sessionUserId()
+  if (!userId) return
+  await supabase().from('carts').upsert({
+    user_id: userId,
+    items,
+    updated_at: new Date().toISOString(),
+  })
+}
+
+export interface SavedProfile { name?: string; phone?: string; address?: { line1?: string; line2?: string; city?: string; state?: string; pin?: string } }
+
+export async function loadProfile(): Promise<SavedProfile | null> {
+  if (!hasSupabase) return null
+  const userId = await sessionUserId()
+  if (!userId) return null
+  const { data } = await supabase().from('customer_profiles').select('name, phone, address').eq('user_id', userId).maybeSingle()
+  if (!data) return null
+  return {
+    name: data.name || '',
+    phone: data.phone || '',
+    address: (data.address || {}) as SavedProfile['address'],
+  }
+}
+
+export async function saveProfile(profile: SavedProfile): Promise<void> {
+  if (!hasSupabase) return
+  const userId = await sessionUserId()
+  if (!userId) return
+  await supabase().from('customer_profiles').upsert({
+    user_id: userId,
+    name: profile.name || null,
+    phone: profile.phone || null,
+    address: profile.address || null,
+    updated_at: new Date().toISOString(),
+  })
+}
+
+/**
+ * Rebuild full CartItems from a saved bag (the DB stores only slug + size + qty —
+ * the live catalogue stays the source of truth for prices/images; items whose
+ * product no longer exists are dropped). Parallel fetches so a slow item can't
+ * serialize the whole restore.
+ */
+export async function rehydrateBag(saved: SavedBagItem[]): Promise<CartItem[]> {
+  if (!saved.length) return []
+  const results = await Promise.allSettled(saved.map((s) => api.getProduct(s.slug)))
+  const out: CartItem[] = []
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled' && r.value.product) {
+      const s = saved[i]
+      out.push({ product: r.value.product, qty: s.qty, size: s.size })
+    }
+  })
+  return out
 }

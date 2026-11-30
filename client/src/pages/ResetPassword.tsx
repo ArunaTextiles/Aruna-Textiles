@@ -3,6 +3,13 @@ import { Link } from 'react-router-dom'
 import { getUser, linkFromUrl, verifyEmailLink, setNewPassword, sendPasswordReset, onPasswordRecovery } from '../lib/auth'
 import { hasSupabase } from '../lib/supabase'
 import { passwordProblem } from '../lib/auth'
+import { peekDestination } from '../lib/destination'
+
+// Where a finished reset should send the user: the page they were on when the flow
+// started (remembered by the sign-in gate), else /account. Never the homepage.
+// The remembered destination is kept (not cleared here) — after the reset the user
+// still has to sign in, and that sign-in should land them where they were headed.
+const backTo = () => peekDestination() || '/account'
 
 type Stage = 'checking' | 'set' | 'done' | 'expired'
 
@@ -22,8 +29,8 @@ export default function ResetPassword() {
     if (!hasSupabase || ran.current) return
     ran.current = true
 
-    // Kridhya pattern: a reset link that already set up a recovery session on its own
-    // (detectSessionInUrl / the PASSWORD_RECOVERY event) — offer the form straight away.
+    // A recovery session set up on its own (e.g. a PKCE link in the same browser) —
+    // offer the form straight away.
     const stopRecovery = onPasswordRecovery(() => {
       getUser()
         .then((u) => { if (u?.email) { setEmail(u.email); setStage('set') } })
@@ -40,13 +47,11 @@ export default function ResetPassword() {
           setStage('set')
           return
         } catch {
-          // With detectSessionInUrl the token is already consumed on load — fall through and
-          // read the recovery session instead. This is the fix for "clicking the link logs me
-          // in but the reset form never shows."
+          // A used/expired token fails here — fall through to (2)/(3) below.
         }
       }
-      // (2) PKCE link (?code=…) or same-browser link: the session is set up automatically, so
-      // the signed-in user IS the recovery user — offer the form directly.
+      // (2) same-browser link: the session is already set up, so the signed-in user
+      // IS the recovery user — offer the form directly.
       const u = await getUser()
       if (u?.email) {
         setEmail(u.email)
@@ -118,7 +123,9 @@ export default function ResetPassword() {
           </div>
           <h2 className="auth-title">Password updated</h2>
           <p className="auth-intro">Your password has been changed. Sign in with it to continue where you left off.</p>
-          <Link to="/account" className="auth-submit" style={{ display: 'inline-flex', width: 'auto', padding: '0 22px', marginTop: 8 }}>Sign in</Link>
+          {/* go where the user was before the flow started (the sign-in gate there will
+              take the new sign-in); fall back to /account when there is none */}
+          <Link to={backTo()} className="auth-submit" style={{ display: 'inline-flex', width: 'auto', padding: '0 22px', marginTop: 8 }}>Continue</Link>
         </div>
       )}
       {stage === 'expired' && (

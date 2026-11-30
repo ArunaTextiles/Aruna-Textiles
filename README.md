@@ -65,6 +65,76 @@ no dependencies.
 6. Run `db/seed.sql`, then fix the image paths in the rows to your storage URL
    (or set `SUPABASE_IMAGE_BUCKET` and have the server rewrite the `/aruna-images/…`
    paths to the CDN).
+7. **Run `db/006_customer_bag.sql`** — adds the `carts` + `customer_profiles`
+   tables so a signed-in customer's bag and delivery details persist on their
+   account (Kridhya pattern: the bag you enter before signing in is waiting on
+   any device after sign-in).
+
+## Auth emails — the two settings that make OTP / reset links work correctly
+
+The app code (`client/src/lib/auth.ts`) is correct; two **Supabase dashboard**
+settings decide how the emails actually look and where their links land.
+Change these in *Authentication → URLs* and *Authentication → Templates*:
+
+1. **URL Configuration**
+   - **Site URL:** `https://arunatextiles.com`
+     (Local dev links point at `localhost:5173` — that is by design; the
+     app sets `emailRedirectTo` to the page the user is on when they tap
+     "Email me a code / confirm / reset", so the link's base is right either way.)
+   - **Redirect URLs:** add `https://arunatextiles.com/**` and
+     `http://localhost:5173/**`. Without the `/**` wildcard, Supabase rejects
+     link destinations other than the exact Site URL — the classic symptom is
+     "the email link just signs me in on the homepage".
+
+2. **Email templates** (the default templates render **only a link, no code** —
+   that is why "Email me a sign-in code" arrives with no 6-digit code, and why
+   the reset link goes wherever the template says). Replace the link in each
+   template with a `token_hash` URL so the *app* verifies it (works in any
+   browser/profile; scanners that pre-open links can't use the token up):
+
+   | Template | Replace the `{{ .ConfirmationURL }}` / `{{ .RecoveryURL }}` link with | Also add |
+   |---|---|---|
+   | **Sign In** (magic link / OTP) | `{{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=email` | show the code: `{{ .Token }}` |
+   | **Confirm signup** | `{{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=signup` | — |
+   | **Reset password** | `{{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=recovery` | — |
+   | **Change email** | `{{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=email_change` | — |
+
+   Note: the links land on `/account` on purpose. The app's sign-in gate and
+   the global recovery handler in `App.tsx` pick the link up wherever it
+   lands, and `client/src/lib/destination.ts` carries the user forward to the
+   page they were actually on when they started the flow — never the homepage.
+
+   A ready-to-paste **"Sign In" template** that shows the code *and* the link:
+
+   ```
+   Subject: Sign in to Aruna Textile
+
+   {{ .UserName }},
+
+   Use this 6-digit code to sign in to Aruna Textile:
+
+       {{ .Token }}
+
+   It expires in 10 minutes. If you didn't ask for this, you can safely ignore
+   this email.
+
+   Or sign in with this link (opens in a new tab):
+   {{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=email
+   ```
+
+   A **"Reset password" template**:
+
+   ```
+   Subject: Reset your Aruna Textile password
+
+   {{ .UserName }},
+
+   Choose a new password for your account:
+   {{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=recovery
+
+   If you didn't request this, ignore this email — your password has not
+   changed.
+   ```
 
 ## 2. Backend — two ways to run it (your choice)
 

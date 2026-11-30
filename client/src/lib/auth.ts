@@ -12,13 +12,23 @@ export async function getUser() {
   return data.session?.user || null
 }
 
-// Step 1: email a 6-digit code (and a sign-in link) to the shopper.
+// Step 1: email a 6-digit one-time code to the shopper.
+//
+// The code is the primary sign-in path (they type it in the "Enter code" box). The
+// email ALSO carries a sign-in link — that link's target is `emailRedirectTo`, which we
+// point at the page they're on (currentUrl()), NOT the site home. So even if they tap the
+// link instead of typing the code, they come back to where they were, not the homepage.
+//
+// NOTE: Supabase shows the 6-digit code in the email only if the project's "Sign In" email
+// template includes {{ .Token }}. The default template renders just the link — that's why
+// "I only get a link, no code." Add the code to the template (see README §Auth emails):
+//     {{ .Token }}
+// See `db/006_customer_bag.sql` + README for the full email-template snippet.
 export async function sendCode(email: string) {
   const sb = supabase()
-  const { error } = await sb.auth.signInWithOtp({
-    email: email.trim(),
-    options: { shouldCreateUser: true, emailRedirectTo: `${window.location.origin}${window.location.pathname}` },
-  })
+  const { error } = await withRedirectFallback((redirect) =>
+    sb.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo: redirect } }),
+  )
   if (error) throw new Error(friendly(error.message))
 }
 
@@ -50,16 +60,38 @@ const friendly = (m = '') =>
                   : m
 
 // Where a confirmation/magic link should bring the user back to: the page they were
-// on when they signed up (strip the hash so section anchors don't leak into the link).
-const currentUrl = () => window.location.href.replace(/[#].*/, '')
+// on when they started the flow. Strip the hash (section anchors don't belong in
+// emailed links) and any leftover auth params, so a "send a fresh link" from a
+// page that still shows an old link's ?token_hash=… never chains one token into
+// another.
+const currentUrl = () => {
+  const u = new URL(window.location.href)
+  u.hash = ''
+  ;['token_hash', 'type', 'code', 'error_code', 'error_description'].forEach((k) => u.searchParams.delete(k))
+  return u.toString()
+}
+
+// Supabase validates every emailed link destination against the dashboard's
+// configured Redirect URLs (Authentication → URLs). The ideal target is the exact
+// page the user is on (currentUrl()); if that path isn't in the allow-list, retry
+// once with the bare origin — the destination layer (lib/destination.ts) still
+// carries the user forward to the page they were on, so this only changes where
+// the link lands, never where they end up. (README "Auth emails" section.)
+async function withRedirectFallback<T>(fn: (redirect: string) => Promise<{ data: T; error: { message?: string } | null }>) {
+  const first = await fn(currentUrl())
+  if (!first.error || !/invalid redirect/i.test(first.error.message || '')) return first
+  return fn(window.location.origin)
+}
 
 export async function signUp({ name, email, password }: { name: string; email: string; password: string }) {
   const sb = supabase()
-  const { data, error } = await sb.auth.signUp({
-    email: email.trim(),
-    password,
-    options: { data: { full_name: name.trim() }, emailRedirectTo: currentUrl() },
-  })
+  const { data, error } = await withRedirectFallback((redirect) =>
+    sb.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { full_name: name.trim() }, emailRedirectTo: redirect },
+    }),
+  )
   if (error) throw new Error(friendly(error.message))
   // email confirmation on: no session until they click the link. (Supabase hides "already registered"
   // for privacy: an existing email returns a user with no identities.)
@@ -76,13 +108,22 @@ export async function signInWithPassword(email: string, password: string) {
 
 export async function resendConfirmation(email: string) {
   const sb = supabase()
-  const { error } = await sb.auth.resend({ type: 'signup', email: email.trim(), options: { emailRedirectTo: currentUrl() } })
+  const { error } = await withRedirectFallback((redirect) =>
+    sb.auth.resend({ type: 'signup', email: email.trim(), options: { emailRedirectTo: redirect } }),
+  )
   if (error) throw new Error(friendly(error.message))
 }
 
+// Forgot-password email. The reset link's destination is currentUrl() — the page the user
+// is actually on when they tap "Forgot password" — NOT a hardcoded /account/reset. Clicking
+// the email returns them to that exact page, where the global recovery-link handler in
+// App.tsx hands the token to the reset flow. (The Supabase dashboard template must use
+// {{ .RecoveryURL }} / token_hash — see the README "Auth emails" section.)
 export async function sendPasswordReset(email: string) {
   const sb = supabase()
-  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/account/reset` })
+  const { error } = await withRedirectFallback((redirect) =>
+    sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: redirect }),
+  )
   if (error) throw new Error(friendly(error.message))
 }
 

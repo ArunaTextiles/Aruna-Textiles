@@ -8,7 +8,7 @@ import { openRazorpay, type RzpSuccess } from '../lib/razorpay'
 import { findCoupon, couponDiscount } from '../lib/coupons'
 import { lookupPin } from '../lib/pincode'
 import { storeConfig, DEFAULT_STORE } from '../lib/storeConfig'
-import { rememberOrder, placeOrderDirect } from '../lib/account'
+import { rememberOrder, placeOrderDirect, loadProfile, saveProfile, accessToken } from '../lib/account'
 import SignIn from '../components/SignIn'
 import type { Order } from '../lib/types'
 
@@ -53,10 +53,26 @@ export default function Checkout() {
     })
   }, [])
 
-  // prefill from the signed-in user
+  // prefill from the signed-in user, then from their saved details (Supabase profile,
+  // Kridhya pattern: the last name/phone/address come back on every device they sign in on)
   useEffect(() => {
     if (!user) return
     setForm((f) => ({ ...f, email: f.email || user.email || '' }))
+    let live = true
+    loadProfile().then((p) => {
+      if (!live || !p) return
+      setForm((f) => ({
+        ...f,
+        name: f.name || p.name || '',
+        phone: f.phone || p.phone || '',
+        address: f.address || p.address?.line1 || '',
+        address2: f.address2 || p.address?.line2 || '',
+        city: f.city || p.address?.city || '',
+        state: f.state || p.address?.state || '',
+        pin: f.pin || p.address?.pin || '',
+      }))
+    }).catch(() => {})
+    return () => { live = false }
   }, [user])
 
   // PIN code -> city + state
@@ -118,6 +134,16 @@ export default function Checkout() {
 
   const finish = (o: Order) => {
     rememberOrder(o)
+    // Store what the customer just entered on their account (Supabase customer_profiles,
+    // Kridhya pattern): the next checkout on ANY device pre-fills from it. (The emptied
+    // bag is saved by the cart's own debounce effect.)
+    if (user) {
+      saveProfile({
+        name: form.name,
+        phone: form.phone,
+        address: { line1: form.address, line2: form.address2, city: form.city, state: form.state, pin },
+      }).catch(() => {})
+    }
     clear()
     sessionStorage.removeItem('aruna-coupon')
     nav(`/checkout/success?order=${encodeURIComponent(o.orderNo)}&method=${o.paymentMethod}`)
@@ -154,6 +180,9 @@ export default function Checkout() {
 
     setPlacing(true)
     try {
+      // Signed in? Send the Supabase JWT so the server links this order to the account
+      // (My Orders). Never blocks — an empty token just places the order unlinked.
+      const token = user ? await accessToken() : ''
       // 1) the real order service (prices/stock/razorpay all server-authoritative)
       //    with a hard timeout — if the API hangs, fail fast instead of sitting on
       //    "Preparing…" forever.
@@ -163,7 +192,7 @@ export default function Checkout() {
       try {
         res = await fetch('/api/checkout', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify({
             customer: { name: form.name, email: form.email, phone: form.phone },
             address: { line1: form.address, line2: form.address2, city: form.city, state: form.state, pin },

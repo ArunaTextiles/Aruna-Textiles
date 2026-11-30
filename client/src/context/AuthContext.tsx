@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { hasSupabase, supabase } from '../lib/supabase'
 import { linkFromUrl, signOut as doSignOut, verifyEmailLink } from '../lib/auth'
+import { forwardIfPending } from '../lib/destination'
 
 export interface AuthUser {
   id: string
@@ -24,6 +26,7 @@ const toAuthUser = (u: { id: string; email?: string } | null | undefined): AuthU
   u ? { id: u.id, email: u.email || '', name: (u as { user_metadata?: { full_name?: string } }).user_metadata?.full_name } : null
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const navigate = useNavigate()
   const [user, setUserRaw] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
   const listening = useRef(false)
@@ -48,6 +51,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.history.replaceState(null, '', url.pathname + (url.search || ''))
   }
 
+  // A link just completed sign-in: toast + clean URL, then forward to the page the shopper
+  // was on when they started the flow (remembered in localStorage), NOT the site root
+  // the link bounced them to. No remembered destination → stay where the link landed.
+  const landUser = () => {
+    fireConfirmed()
+    tidyUrl()
+    forwardIfPending(navigate)
+  }
+
   // Subscribe to live auth changes (sign-in on another tab, OTP confirm, magic link, …).
   const listen = useCallback(() => {
     if (!hasSupabase || listening.current) return
@@ -55,12 +67,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sub = supabase().auth.onAuthStateChange((e, s) => {
       setUserRaw(toAuthUser(s?.user))
       // implicit-flow confirmation links sign the user in here, in ANY browser/profile —
-      // surface that with the toast and clean the URL so a refresh won't re-trigger it.
-      if (e === 'SIGNED_IN' && cameFromLink && !isRecovery) {
-        fireConfirmed()
-        tidyUrl()
-      }
+      // surface that with the toast, clean the URL, and forward to the remembered page.
+      if (e === 'SIGNED_IN' && cameFromLink && !isRecovery) landUser()
     })
+    // landUser only touches refs + navigate, so the stable deps are enough
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameFromLink, isRecovery])
 
   // Initial session + start listening.
@@ -75,27 +86,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const u = toAuthUser(data.session?.user)
         setUserRaw(u)
         setLoading(false)
-        // already signed in via the link (detectSessionInUrl exchanged it on load): confirm it
-        if (u && cameFromLink && !isRecovery) {
-          fireConfirmed()
-          tidyUrl()
-        }
+        // already signed in via the link (a token exchanged on load): confirm + forward
+        if (u && cameFromLink && !isRecovery) landUser()
       })
     listen()
 
-    // token_hash (implicit-flow) links: verify explicitly, then sign in + confirm.
+    // token_hash (implicit-flow) links: verify explicitly, then sign in + confirm + forward.
     if (link.tokenHash && !isRecovery && ['signup', 'email', 'magiclink', 'invite', 'email_change'].includes(link.type || '')) {
       verifyEmailLink(link.tokenHash, link.type || 'signup')
         .then((u) => {
           if (u) {
             setUserRaw(toAuthUser(u))
-            fireConfirmed()
-            tidyUrl()
+            landUser()
           }
         })
         .catch(() => { /* the Account page shows the friendly message via linkFromUrl() */ })
     }
     return () => sub?.data.subscription.unsubscribe()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listen, link, cameFromLink, isRecovery])
 
   const setUser = useCallback((u: AuthUser | null) => setUserRaw(u), [])

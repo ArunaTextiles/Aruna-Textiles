@@ -1,4 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useAuth } from './AuthContext'
+import { hasSupabase } from '../lib/supabase'
+import { loadSavedBag, saveSavedBag, rehydrateBag } from '../lib/account'
 import type { CartItem, Product } from '../lib/types'
 
 interface CartCtx {
@@ -16,6 +19,18 @@ interface CartCtx {
 const Ctx = createContext<CartCtx | null>(null)
 const KEY = 'aruna-cart'
 
+// merge two bags: union of items, higher quantity wins, local product data wins (fresh catalogue)
+function mergeBag(local: CartItem[], hydrated: CartItem[]): CartItem[] {
+  const key = (i: CartItem) => `${i.product.slug}__${i.size || ''}`
+  const byKey = new Map(hydrated.map((i) => [key(i), i]))
+  local.forEach((i) => {
+    const k = key(i)
+    const prev = byKey.get(k)
+    byKey.set(k, { ...i, qty: Math.max(i.qty, prev?.qty || 0) })
+  })
+  return [...byKey.values()]
+}
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>(() => {
     try {
@@ -29,6 +44,43 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(KEY, JSON.stringify(items))
   }, [items])
+
+  // ── signed-in customer: the bag is saved to their account (Supabase `carts`, db/006) ──
+  // Kridhya pattern: on sign-in the saved bag and this device's bag are merged (higher qty
+  // wins) so the shopper picks up exactly where they left off on ANY device/profile, then
+  // every change is saved back. The items entered BEFORE sign-in are never lost.
+  const { user } = useAuth()
+  const syncedFor = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!user || !hasSupabase) {
+      syncedFor.current = null
+      return
+    }
+    if (syncedFor.current === user.id) return
+    let live = true
+    ;(async () => {
+      try {
+        const saved = await loadSavedBag()
+        if (!live) return
+        const hydrated = saved && saved.length ? await rehydrateBag(saved) : []
+        if (!live) return
+        if (hydrated.length) setItems((local) => mergeBag(local, hydrated))
+      } catch {
+        /* bag table missing / API down — keep the local bag, still mark synced */
+      }
+      syncedFor.current = user.id
+    })()
+    return () => { live = false }
+  }, [user])
+
+  useEffect(() => {
+    if (!user || !hasSupabase || syncedFor.current !== user.id) return
+    const t = setTimeout(() => {
+      saveSavedBag(items.map((i) => ({ slug: i.product.slug, size: i.size, qty: i.qty }))).catch(() => {})
+    }, 600)
+    return () => clearTimeout(t)
+  }, [items, user])
 
   const value = useMemo<CartCtx>(() => {
     const key = (id: string, size?: string) => `${id}__${size || ''}`

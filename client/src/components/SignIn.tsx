@@ -9,6 +9,7 @@ import {
   signUp,
   verifyCode,
 } from '../lib/auth'
+import { clearDestination, rememberDestination } from '../lib/destination'
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'code' | 'code-verify' | 'sent'
 
@@ -44,6 +45,10 @@ export default function SignIn({
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setF((x) => ({ ...x, [k]: k === 'code' ? e.target.value.replace(/\D/g, '') : e.target.value }))
 
+  // While this card gates a flow (checkout / account), remember the page the shopper was on,
+  // so that finishing auth with an EMAIL LINK (which lands them on the link's base URL)
+  // carries them forward here instead of to the homepage.
+  useEffect(() => { rememberDestination() }, [])
   useEffect(() => { ensure() }, [ensure])
   useEffect(() => {
     if (!cooldown) return
@@ -60,6 +65,9 @@ export default function SignIn({
   }
   const done = (u: { id: string; email?: string } | null) => {
     if (!u) { setUser(null); onDone?.(null); return }
+    // Finished in-page (password / code): the shopper never left, so the remembered
+    // destination is satisfied — clear it so a later email link can't forward on stale state.
+    clearDestination()
     setUser({ id: u.id, email: u.email || '', name: (u as { user_metadata?: { full_name?: string } }).user_metadata?.full_name })
     onDone?.(u)
   }
