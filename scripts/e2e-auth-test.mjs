@@ -8,12 +8,16 @@
 //     currently accepts (GoTrue silently drops rejected ones to the site root).
 //  4. Simulates the click: GET the emailed link, follow GoTrue's 303, capture the
 //     exact URL the browser lands on, and run the app's REAL linkFromUrl()
-//     (bundled from client/src/lib/auth.ts via esbuild) on it to prove the SPA
-//     routes it to the right place.
-//  5. With --send: triggers one real sign-in code + one real recovery email to
-//     a human inbox for a click-through.
+//     on it to prove the SPA routes it to the right place.
+//  5. --send: triggers one real sign-in code + one real recovery email to a
+//     human inbox for a click-through (publishable key only — no service key
+//     needed). Supabase rate-limits auth mail per inbox, so the send retries
+//     with the wait time GoTrue advertises.
 //
-// Usage:  node scripts/e2e-auth-test.mjs [email] [--send]
+// Usage:
+//   node scripts/e2e-auth-test.mjs [email]                # diagnostics (steps 1–5)
+//   node scripts/e2e-auth-test.mjs [email] --send         # diagnostics + real emails
+//   node scripts/e2e-auth-test.mjs [email] --send-only    # real emails only
 // Safety: the service key is read from server/.env and is never printed.
 
 import { readFileSync } from 'node:fs'
@@ -25,9 +29,17 @@ const url = (getEnv('SUPABASE_URL') || 'https://bdkvobfwmcdfngwzsjqm.supabase.co
 const secret = getEnv('SUPABASE_SECRET_KEY')
 if (!secret) { console.error('SUPABASE_SECRET_KEY not found in server/.env'); process.exit(1) }
 
-const anonKey = process.env.ARUNA_ANON_KEY // set it to run step 4-verify / 5
+// publishable key (safe, non-secret): env override → server/.env → client/.env
+const anonKey =
+  process.env.ARUNA_ANON_KEY
+  || getEnv('VITE_SUPABASE_ANON_KEY')
+  || readFileSync(new URL('../client/.env', import.meta.url), 'utf8')
+       .split('\n').map((l) => l.trim()).find((l) => l.startsWith('VITE_SUPABASE_ANON_KEY'))
+       ?.split('=').slice(1).join('=').trim()
+
 const args = process.argv.slice(2)
-const doSend = args.includes('--send')
+const sendOnly = args.includes('--send-only')
+const doSend = args.includes('--send') || sendOnly
 const emailArg = args.find((a) => a.includes('@'))
 
 const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -52,6 +64,7 @@ if (!testEmail) {
   console.log(`Test email (first user): ${testEmail}`)
 }
 
+if (!sendOnly) {
 // ── 1. settings (whatever this build exposes) ────────────────────────────────
 console.log('\n── 1. Live settings ─────────────────────────────────────────────')
 {
@@ -119,15 +132,14 @@ for (const [label, link] of [['recovery', recoveryUrl], ['sign-in', signInUrl]])
   console.log(`  ${label}: click → HTTP ${status} → browser lands on`)
   console.log(`    ${landed}`)
   const lu = new URL(landed)
-  // the app's routing (App.tsx global handler + ResetPassword) keys on:
+  // the app's routing (main.tsx entry + App.tsx global handler) keys on:
   //  · type in the fragment (GoTrue appends #…&type=recovery) or in the query
   //  · a session fragment (#access_token=…) which detectSessionInUrl consumes
   const frag = new URLSearchParams(lu.hash.replace(/^#/, ''))
-  const isRecoveryFrag = frag.get('type') === 'recovery' || (new URL(lu.origin + '/account/reset')).origin === lu.origin && frag.get('access_token')
   const hasSessionFrag = !!(frag.get('access_token') || frag.get('refresh_token'))
   console.log(`    type=${frag.get('type') || '(none)'} · session fragment: ${hasSessionFrag ? 'yes' : 'no'}`)
   if (label === 'recovery') {
-    if (lu.pathname === '/account/reset' || isRecoveryFrag || (hasSessionFrag && frag.get('type') === 'recovery'))
+    if (lu.pathname === '/account/reset' || (hasSessionFrag && frag.get('type') === 'recovery'))
       console.log('    ✅ app routes this to /account/reset (reset form will show)')
     else
       console.log('    ⚠ lands on', lu.pathname, '— app would NOT reach the reset form; add the destination to Redirect URLs (wildcard /**) so GoTrue honors it')
@@ -139,7 +151,7 @@ console.log('\n── 5. App-side parsing (real linkFromUrl from client/src/lib/
 {
   const authSrc = readFileSync(new URL('../client/src/lib/auth.ts', import.meta.url), 'utf8')
   const m = authSrc.match(/export function linkFromUrl\(\) \{[\s\S]*?\n\}/)
-  if (!m) { console.log('  ⚠ could not extract linkFromUrl'); }
+  if (!m) { console.log('  ⚠ could not extract linkFromUrl') }
   else {
     // linkFromUrl only touches window.location.search/.hash + URLSearchParams.
     // Build the real function from source, then feed it a fake `window` per URL.
@@ -166,17 +178,37 @@ console.log('\n── 5. App-side parsing (real linkFromUrl from client/src/lib/
     }
   }
 }
+} // end if (!sendOnly)
 
-// ── 6. anon verify + real emails (opt-in) ────────────────────────────────────
-if (doSend && anonKey) {
-  const { createClient: cc } = await import('@supabase/supabase-js')
-  const anon = cc(url, anonKey, { auth: { persistSession: false } })
-  console.log(`\n── 6. Sending fresh real emails to ${testEmail} ──`)
-  const { error: otpErr } = await anon.auth.signInWithOtp({ email: testEmail, options: { shouldCreateUser: true, emailRedirectTo: 'https://arunatextiles.com/account' } })
-  console.log('  sign-in code email:', otpErr ? `FAILED — ${otpErr.message}` : 'sent ✅')
-  const { error: recErr } = await anon.auth.resetPasswordForEmail(testEmail, { redirectTo: 'https://arunatextiles.com/account/reset' })
-  console.log('  recovery email    :', recErr ? `FAILED — ${recErr.message}` : 'sent ✅')
+// ── 6. real emails (opt-in) ───────────────────────────────────────────────────
+// Supabase rate-limits auth mail per inbox (≈1/min), and a rate-limited attempt
+// can itself reset the window — so each send retries, waiting the number of
+// seconds GoTrue advertises ("you can only request this after N seconds").
+if (doSend) {
+  if (!anonKey) { console.error('\nNo publishable key found (client/.env or server/.env) — cannot send.') }
+  else {
+    const anon = createClient(url, anonKey, { auth: { persistSession: false } })
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    const advertisedWait = (msg) => { const m = /after (\d+) seconds/i.exec(msg || ''); return m ? Number(m[1]) : 0 }
+    const sendUntilOk = async (label, fn, tries = 6) => {
+      for (let i = 0; i < tries; i++) {
+        const { error } = await fn()
+        if (!error) { console.log(`  ${label}: sent ✅`); return true }
+        const wait = advertisedWait(error.message)
+        if (!wait || i + 1 === tries) {
+          console.log(`  ${label}: ${i + 1 === tries ? `still failing after ${tries} tries — ` : ''}${error.message}`)
+          return false
+        }
+        console.log(`  ${label}: rate-limited — waiting ${wait + 4}s, retry ${i + 1}/${tries - 1}…`)
+        await sleep((wait + 4) * 1000)
+      }
+      return false
+    }
+    console.log(`\n── 6. Sending fresh real emails to ${testEmail} ──`)
+    await sendUntilOk('sign-in code email', () => anon.auth.signInWithOtp({ email: testEmail, options: { shouldCreateUser: true, emailRedirectTo: 'https://arunatextiles.com/account' } }))
+    await sendUntilOk('recovery email', () => anon.auth.resetPasswordForEmail(testEmail, { redirectTo: 'https://arunatextiles.com/account/reset' }))
+  }
 } else {
-  console.log('\n── 6. Real emails: skipped (run with: ARUNA_ANON_KEY=<publishable> node scripts/e2e-auth-test.mjs --send)')
+  console.log('\n── 6. Real emails: skipped (add --send or --send-only)')
 }
 console.log('\nDone.')
