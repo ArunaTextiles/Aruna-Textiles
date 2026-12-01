@@ -106,7 +106,7 @@ export default function Nav() {
           </div>
 
           <Link to="/" className="brand" aria-label="Aruna Textile — home">
-            <img src="/images/brand/aruna-logo-clear.png" alt="Aruna Textile" className="brand-logo" />
+            <img src="/images/brand/aruna-logo-gold.png" alt="Aruna Textile" className="brand-logo" />
             <span className="brand-tag">Woven to Endure</span>
           </Link>
 
@@ -132,7 +132,7 @@ export default function Nav() {
       <div className={`mmenu ${menu ? 'open' : ''}`} id="mmenu">
         <button className="x" aria-label="Close menu" onClick={closeMenu}>✕</button>
         <div className="mmenu-brand" aria-hidden="true">
-          <img src="/images/brand/aruna-logo-clear.png" alt="Aruna Textile" />
+          <img src="/images/brand/aruna-logo-gold.png" alt="Aruna Textile" />
           <span>Woven to Endure</span>
         </div>
         <a href="#home" onClick={(e) => { e.preventDefault(); closeMenu(); go('#home') }}>Home</a>
