@@ -31,6 +31,16 @@ export default function Checkout() {
   const [fail, setFail] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [pinInfo, setPinInfo] = useState<{ found: boolean; city?: string; state?: string } | null>(null)
+  // live delivery quote from the server (Shiprocket rate when configured, flat fee otherwise)
+  const [shipQ, setShipQ] = useState<{
+    serviceable?: boolean
+    shipping?: number
+    courier?: string | null
+    etd?: string | null
+    days?: number | null
+    codAvailable?: boolean
+    message?: string
+  } | null>(null)
   const [coupon, setCoupon] = useState<string>(() => sessionStorage.getItem('aruna-coupon') || '')
   const [applied, setApplied] = useState<string>(() => sessionStorage.getItem('aruna-coupon') || '')
   const [couponMsg, setCouponMsg] = useState<{ text: string; ok: boolean } | null>(null)
@@ -87,6 +97,23 @@ export default function Checkout() {
     return () => { live = false }
   }, [pin])
 
+  // live delivery quote for the PIN code (server: Shiprocket rate when configured, flat fee otherwise)
+  useEffect(() => {
+    if (!/^\d{6}$/.test(pin) || items.length === 0) { setShipQ(null); return }
+    let live = true
+    const t = setTimeout(() => {
+      fetch('/api/shipping/rates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: items.map((i) => ({ slug: i.product.slug, size: i.size, qty: i.qty })), pincode: pin, payment }),
+      })
+        .then((r) => r.ok ? r.json() : null)
+        .then((b) => { if (live && b?.serviceable !== false) setShipQ(b && typeof b.shipping === 'number' ? b : null) })
+        .catch(() => { if (live) setShipQ(null) })
+    }, 450)
+    return () => { live = false; clearTimeout(t) }
+  }, [pin, payment, items.length])
+
   // coupon -> live discount (only counts once explicitly applied)
   const discount = useMemo(() => {
     if (!applied) return 0
@@ -110,7 +137,10 @@ export default function Checkout() {
   }
 
   const subtotal = items.reduce((n, i) => n + i.product.price * i.qty, 0)
-  const shipping = ship.freeShippingAbove > 0 && subtotal >= ship.freeShippingAbove ? 0 : ship.flatShipping
+  // Server quote wins (live Shiprocket rate / free-shipping / COD gate); the static
+  // config is only a pre-quote estimate so the numbers match the server's charge.
+  const estimatedShipping = ship.freeShippingAbove > 0 && subtotal >= ship.freeShippingAbove ? 0 : ship.flatShipping
+  const shipping = shipQ && typeof shipQ.shipping === 'number' ? shipQ.shipping : estimatedShipping
   const total = Math.max(0, subtotal - discount + shipping)
 
   const bagItems = items.map((i) => ({ productSlug: i.product.slug, name: i.product.name, technique: i.product.technique, size: i.size, qty: i.qty, price: i.product.price, image: i.product.image }))
@@ -346,12 +376,15 @@ export default function Checkout() {
                 <section className="co-card" style={{ marginTop: 18 }}>
                   <h3><b style={{ color: 'var(--rust)' }}>03</b> Payment Method</h3>
                   <div className="co-pay">
-                    {payOptions.length ? payOptions.map((o) => (
-                      <label key={o.id} className={`co-pay-opt ${payment === o.id ? 'on' : ''}`}>
-                        <input type="radio" name="pay" checked={payment === o.id} onChange={() => setPayment(o.id)} />
-                        <div><b>{o.label}</b><div style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{o.hint}</div></div>
+                    {payOptions.length ? payOptions.map((o) => {
+                      const codBlocked = o.id === 'cod' && shipQ?.codAvailable === false
+                      return (
+                      <label key={o.id} className={`co-pay-opt ${payment === o.id ? 'on' : ''}`} style={codBlocked ? { opacity: .55, cursor: 'not-allowed' } : undefined}>
+                        <input type="radio" name="pay" checked={payment === o.id} disabled={codBlocked} onChange={() => setPayment(o.id)} />
+                        <div><b>{o.label}</b><div style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{o.hint}{codBlocked ? ' — unavailable for this delivery' : ''}</div></div>
                       </label>
-                    )) : (
+                      )
+                    }) : (
                       <p className="muted" style={{ fontSize: 13 }}>Payment options are being confirmed…</p>
                     )}
                   </div>
@@ -385,6 +418,15 @@ export default function Checkout() {
                 {couponMsg && <div className={`coupon-msg ${couponMsg.ok ? '' : 'err'}`}>{couponMsg.text}</div>}
                 {discount > 0 && !couponMsg && <div className="coupon-msg">Coupon applied! You saved {fmtINR(discount)}.</div>}
                 <div className="sum-line"><span>Shipping</span><span className="num">{shipping === 0 ? 'Free' : fmtINR(shipping)}</span></div>
+                {shipQ?.courier && (
+                  <p className="co-secure" style={{ marginTop: 6 }}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 17h4V5H2v12h3m13 0h3M10 17v3M14 17v3" /><circle cx="18" cy="18" r="2" /><circle cx="6" cy="18" r="2" /></svg>
+                    <span>{shipQ.courier}{shipQ.days ? ` · about ${shipQ.days} day${shipQ.days > 1 ? 's' : ''}` : ''}{shipQ.etd ? ` · ETA ${shipQ.etd}` : ''}</span>
+                  </p>
+                )}
+                {shipQ?.serviceable === false && (
+                  <p role="alert" className="co-err">{shipQ.message || 'This PIN code isn’t serviceable.'}</p>
+                )}
                 <div className="sum-line total"><span>Total</span><span className="num">{fmtINR(total)}</span></div>
 
                 {fail && <p role="alert" className="co-err" style={{ marginTop: 14 }}>{friendly(fail)}</p>}

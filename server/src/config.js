@@ -22,12 +22,29 @@ export const config = {
     webhookSecret: env('RAZORPAY_WEBHOOK_SECRET'),
   },
 
-  // Shipping — flat fee until Shiprocket is confirmed (client said "shiprocket for now, consider later")
+  // Shipping — flat fee is the fallback; when Shiprocket is configured the
+  // live courier rate for the delivery PIN code is used instead.
   shipping: {
     flatFee: num('SHIPPING_FLAT_FEE', 499),
     freeAbove: num('FREE_SHIPPING_ABOVE', 25000),
     codEnabled: env('COD_ENABLED', 'true') !== 'false',
     codFee: num('COD_FEE', 0),
+    codMax: num('COD_MAX_ORDER', 0), // 0 = no COD order-value cap
+  },
+
+  // Shiprocket (https://apidocs.shiprocket.in). Uses a *Shiprocket API user's*
+  // email + password, not the account login. Until these are set the store
+  // ships at the flat fee and shipment hand-off is skipped.
+  shiprocket: {
+    email: env('SHIPROCKET_EMAIL'),
+    password: env('SHIPROCKET_PASSWORD'),
+    pickupLocation: env('SHIPROCKET_PICKUP_LOCATION', 'Primary'), // pickup address nickname in Shiprocket
+    pickupPincode: env('SHIPROCKET_PICKUP_PINCODE'),
+    autoAwb: env('SHIPROCKET_AUTO_AWB', 'false') === 'true', // assign courier + AWB right after the order reaches Shiprocket
+    autoPickup: env('SHIPROCKET_AUTO_PICKUP', 'false') === 'true', // and request pickup
+    webhookToken: env('SHIPROCKET_WEBHOOK_TOKEN'), // x-api-key the Shiprocket webhook must send
+    weightPerItemKg: num('SHIP_WEIGHT_PER_ITEM_KG', 1.5), // a packed rug is a heavy, bulky parcel
+    box: { length: num('SHIP_BOX_LENGTH_CM', 120), breadth: num('SHIP_BOX_BREADTH_CM', 80), height: num('SHIP_BOX_HEIGHT_CM', 10) },
   },
 
   // Unpaid online orders are held (stock reserved) for this long before the cron expires them
@@ -58,6 +75,6 @@ export const serverReady = () => !!(config.supabaseUrl && config.supabaseSecret)
 export const paymentsLive = () => !!(config.razorpay.keyId && config.razorpay.keySecret)
 export const mailLive = () => !!(config.mail.brevoKey && config.mail.fromEmail)
 
-// Shiprocket is not wired up yet (flat-fee shipping for now). When you confirm it,
-// add SHIPROCKET_EMAIL/PASSWORD/PICKUP_PINCODE env vars and make this return true.
-export const shiprocketLive = () => false
+// Shiprocket is live when the API credentials + a pickup pincode are set.
+// Until then everything gracefully degrades to the flat-fee shipping.
+export const shiprocketLive = () => !!(config.shiprocket.email && config.shiprocket.password && config.shiprocket.pickupPincode)

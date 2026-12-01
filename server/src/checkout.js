@@ -1,8 +1,9 @@
 // Checkout + order business logic. Runs on the server: prices and stock come from the database
 // (never from the browser), shipping is computed here, and Razorpay orders are created server-side.
-import { config, paymentsLive } from './config.js'
+import { config, paymentsLive, shiprocketLive } from './config.js'
 import { addEvent, getOrder, insert, rpc, select, update } from './db.js'
 import { capturePayment, createRazorpayOrder, fetchPayment, verifyCheckoutSignature } from './razorpay.js'
+import { assignAwb, createShipment, liveRate, requestPickup, trackingUrl } from './shiprocket.js'
 import { notify } from './email.js'
 
 export class UserError extends Error {
@@ -39,16 +40,30 @@ async function priceBag(items) {
   return { subtotal, units }
 }
 
-/** Shipping: flat fee, free above the threshold. (Shiprocket plugs in later — see config.shipping.) */
+/**
+ * Shipping quote for the bag + PIN code. Live Shiprocket rate when configured,
+ * otherwise the flat fee. Also reports whether COD is actually available.
+ */
 export async function quote({ items, pincode, payment = 'online' }) {
   const bag = cleanItems(items)
   if (!/^\d{6}$/.test(String(pincode || ''))) throw new UserError('Enter a valid 6-digit PIN code.')
   const { subtotal, units } = await priceBag(bag)
   const s = config.shipping
   const cod = payment === 'cod'
+
+  let rate = null
+  try {
+    rate = await liveRate({ pincode: String(pincode), units, orderValue: subtotal, cod })
+  } catch (e) {
+    console.warn('[shipping] live rate failed, using flat fee:', e.message)
+  }
+  if (rate && rate.available === false) {
+    return { serviceable: false, subtotal, message: 'Sorry, we can’t deliver to this PIN code yet. Message us on WhatsApp and we’ll help.' }
+  }
+  const courierCharge = rate ? rate.charge : s.flatFee
   const free = s.freeAbove > 0 && subtotal >= s.freeAbove
-  const codFee = cod && s.codEnabled ? s.codFee : 0
-  const shipping = free ? 0 : s.flatFee + codFee
+  const codAllowed = s.codEnabled && (s.codMax <= 0 || subtotal <= s.codMax) && (rate ? rate.codAvailable : true)
+  const shipping = (free ? 0 : courierCharge) + (cod && codAllowed ? s.codFee : 0)
   return {
     serviceable: true,
     subtotal,
@@ -56,9 +71,13 @@ export async function quote({ items, pincode, payment = 'online' }) {
     shipping,
     total: subtotal + shipping,
     free,
-    codAvailable: s.codEnabled,
+    courier: rate?.courier || null,
+    etd: rate?.etd || null,
+    days: rate?.days || null,
+    source: rate ? 'shiprocket' : 'flat',
+    codAvailable: codAllowed,
+    codFee: s.codFee,
     onlineAvailable: paymentsLive(),
-    source: 'flat',
   }
 }
 
@@ -88,6 +107,7 @@ export async function createCheckout(body, user = null) {
   await rpc('expire_unpaid_orders', { p_minutes: config.unpaidHoldMinutes }).catch(() => {})
   const q = await quote({ items, pincode: address.pin, payment })
   if (!q.serviceable) throw new UserError(q.message)
+  if (payment === 'cod' && !q.codAvailable) throw new UserError('Cash on Delivery isn’t available for this order or PIN code. Please pay online.')
   const { code: coupon, discount } = resolveCoupon(body.coupon, q.subtotal)
 
   // Server-side order creation: prices from the DB, stock decremented atomically.
@@ -114,6 +134,7 @@ export async function createCheckout(body, user = null) {
   if (user?.id) await rpc('attach_order_user', { p_order: order.id, p_user: user.id }).catch(() => {})
 
   if (payment === 'cod') {
+    await pushToShiprocket(order.id)
     await notify('confirmed', await getOrder(`id=eq.${order.id}`))
     return { orderNo: order.order_no, total: order.total, discount: order.discount || 0, coupon: order.coupon || null, payment }
   }
@@ -156,6 +177,8 @@ export async function confirmPayment({ razorpay_order_id: orderId, razorpay_paym
 
   const res = await rpc('mark_order_paid', { p_razorpay_order: orderId, p_payment_id: paymentId, p_amount_paise: Number(pay.amount) })
   if (!res.already && !res.late) {
+    // first confirmation only (checkout page + webhook can both arrive): hand off + email once
+    await pushToShiprocket(res.id)
     await notify('confirmed', await getOrder(`id=eq.${res.id}`))
   }
   return { orderNo: res.order_no, late: !!res.late }
@@ -194,7 +217,36 @@ export async function retryPayment(orderNo, user) {
   }
 }
 
-// Shiprocket placeholder — returns skipped until the integration is confirmed and wired up.
-export async function pushToShiprocket(_orderId) {
-  return { skipped: true, reason: 'Shiprocket not configured' }
+/** Create the shipment in Shiprocket once an order is paid (or COD). Failures are logged on the order, never thrown. */
+export async function pushToShiprocket(orderId) {
+  if (!shiprocketLive()) return { skipped: true, reason: 'Shiprocket not configured' }
+  const o = await getOrder(`id=eq.${orderId}`)
+  if (!o || o.shiprocket_order_id || ['awaiting_payment', 'cancelled', 'returned'].includes(o.status)) return { skipped: true }
+  try {
+    const sr = await createShipment(o)
+    await update('orders', `id=eq.${o.id}`, {
+      shiprocket_order_id: sr.shiprocketOrderId,
+      shiprocket_shipment_id: sr.shipmentId,
+      ...(sr.awb ? { awb: sr.awb, tracking_no: sr.awb, tracking_url: trackingUrl(sr.awb), courier: sr.courier } : {}),
+    })
+    await addEvent(o.id, o.status, `Sent to Shiprocket (order ${sr.shiprocketOrderId})`)
+    // optional automation: courier + AWB, then pickup, straight away
+    if (config.shiprocket.autoAwb && sr.shipmentId && !sr.awb) {
+      try {
+        const a = await assignAwb(sr.shipmentId)
+        await update('orders', `id=eq.${o.id}`, { awb: a.awb, tracking_no: a.awb, tracking_url: trackingUrl(a.awb), courier: a.courier })
+        await addEvent(o.id, o.status, `Courier assigned automatically: ${a.courier || ''} · AWB ${a.awb}`)
+        if (config.shiprocket.autoPickup) {
+          const pk = await requestPickup(sr.shipmentId)
+          await addEvent(o.id, o.status, `Pickup requested${pk.scheduled ? ` for ${pk.scheduled}` : ''}`)
+        }
+      } catch (e) {
+        await addEvent(o.id, o.status, `Automatic courier assignment failed - assign it from the order page (${e.message})`)
+      }
+    }
+    return sr
+  } catch (e) {
+    await addEvent(o.id, o.status, `Shiprocket: could not create shipment - ${e.message}`).catch(() => {})
+    return { error: e.message }
+  }
 }

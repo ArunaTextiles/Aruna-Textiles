@@ -8,6 +8,8 @@ export interface StoreConfig {
   freeShippingAbove: number
   cod: boolean
   onlinePayments: boolean
+  shiprocket?: boolean
+  codFee?: number
 }
 
 // mockup defaults (used as fallback when the API is down)

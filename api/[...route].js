@@ -4,10 +4,11 @@
 export const runtime = 'nodejs'
 import { handle, json, readJson, readRaw, query } from './_cors.js'
 import { config, mailLive, paymentsLive, serverReady, shiprocketLive } from '../server/src/config.js'
-import { currentUser, insert, requireAdmin, rpc, select } from '../server/src/db.js'
-import { confirmPayment, createCheckout, quote, recordFailure, retryPayment } from '../server/src/checkout.js'
+import { currentUser, insert, requireAdmin, rpc, select, update } from '../server/src/db.js'
+import { confirmPayment, createCheckout, pushToShiprocket, quote, recordFailure, retryPayment } from '../server/src/checkout.js'
 import { verifyWebhookSignature } from '../server/src/razorpay.js'
-import { changeStatus, refundOrder, refundable, syncTracking } from '../server/src/orders.js'
+import { changeStatus, handleFulfillmentWebhook, refundOrder, refundable, syncTracking } from '../server/src/orders.js'
+import { assignAwb, cancelShipment, courierOptions, getLabel, requestPickup, resetLogin } from '../server/src/shiprocket.js'
 
 const notReady = () => json({ error: 'The store server is not configured yet (SUPABASE_URL / SUPABASE_SECRET_KEY).' }, 503)
 
@@ -114,8 +115,10 @@ export default handle(async (req) => {
       ready: serverReady(),
       onlinePayments: paymentsLive(),
       cod: config.shipping.codEnabled,
+      codFee: config.shipping.codFee,
       freeShippingAbove: config.shipping.freeAbove,
       flatShipping: config.shipping.flatFee,
+      shiprocket: shiprocketLive(),
       emails: mailLive(),
     })
 
@@ -183,6 +186,27 @@ export default handle(async (req) => {
     }
   }
 
+  // ── Shiprocket fulfillment webhook (courier status updates) ──
+  // Set up in Shiprocket > Settings > API > Webhooks. The URL must not contain the word
+  // "shiprocket" (Shiprocket rejects such URLs), hence /webhooks/fulfillment. Shiprocket
+  // wants a fast 200 or it marks the endpoint unreachable and switches the webhook off,
+  // so we always answer 200 (except a wrong token) and log what we can't process.
+  if (p === 'webhooks/fulfillment') {
+    if (m === 'GET' || m === 'HEAD')
+      return json({ ok: true, service: 'aruna-fulfillment-webhook', ready: serverReady(), tokenSet: !!config.shiprocket.webhookToken })
+    if (m !== 'POST') return json({ error: 'POST only' }, 405)
+    const token = config.shiprocket.webhookToken
+    if (token && req.headers.get('x-api-key') !== token) return json({ error: 'unauthorized' }, 401)
+    if (!serverReady()) return json({ ok: true, saved: false })
+    try {
+      const out = await handleFulfillmentWebhook(await readJson(req))
+      return json({ ok: true, ...out })
+    } catch (e) {
+      console.error('[fulfillment webhook]', e.message)
+      return json({ ok: true, saved: false })
+    }
+  }
+
   // ── admin (requires admin JWT) ──
   if (p.startsWith('admin/')) {
     if (!(await requireAdmin(req)))
@@ -211,6 +235,45 @@ export default handle(async (req) => {
         if (action === 'info') {
           const o = (await select(`orders?id=eq.${encodeURIComponent(orderId)}&select=*&limit=1`))[0]
           return json({ ok: true, refunds: [], refundable: o ? await refundable(o) : 0, emails: mailLive() })
+        }
+
+        // ── Shiprocket actions (need the credentials set) ──
+        if (action === 'shiprocket-retry-login') {
+          if (!shiprocketLive()) return json({ error: 'Shiprocket is not set up (SHIPROCKET_EMAIL, SHIPROCKET_PASSWORD, SHIPROCKET_PICKUP_PINCODE).' }, 400)
+          await resetLogin()
+          return json({ ok: true, message: 'Shiprocket login works again.' })
+        }
+        if (['create', 'couriers', 'awb', 'pickup', 'label', 'cancel-shipment', 'track'].includes(action)) {
+          if (action === 'track') {
+            if (!shiprocketLive()) return json({ error: 'Shiprocket is not set up (SHIPROCKET_EMAIL / SHIPROCKET_PASSWORD / SHIPROCKET_PICKUP_PINCODE).' }, 400)
+            return json({ ok: true, ...(await syncTracking(orderId)) })
+          }
+          if (!shiprocketLive()) return json({ error: 'Shiprocket is not set up (SHIPROCKET_EMAIL, SHIPROCKET_PASSWORD, SHIPROCKET_PICKUP_PINCODE).' }, 400)
+          const o = (await select(`orders?id=eq.${encodeURIComponent(orderId)}&select=*&limit=1`))[0]
+          if (action === 'create') {
+            const r = await pushToShiprocket(o.id)
+            if (r.error) return json({ error: r.error }, 400)
+            return json({ ok: true, message: r.skipped ? 'Already in Shiprocket' : 'Sent to Shiprocket' })
+          }
+          if (!o.shiprocket_order_id) return json({ error: 'Send the order to Shiprocket first.' }, 400)
+          if (action === 'couriers') return json({ ok: true, couriers: await courierOptions(o.shiprocket_order_id) })
+          if (action === 'awb') {
+            const r = await assignAwb(o.shiprocket_shipment_id, b.courierId)
+            await update('orders', `id=eq.${o.id}`, { awb: r.awb, tracking_no: r.awb, tracking_url: r.awb ? `https://shiprocket.co/tracking/${r.awb}` : null, courier: r.courier })
+            return json({ ok: true, message: `AWB ${r.awb} assigned (${r.courier || 'courier'})` })
+          }
+          if (action === 'pickup') {
+            const r = await requestPickup(o.shiprocket_shipment_id)
+            return json({ ok: true, message: r.scheduled ? `Pickup scheduled for ${r.scheduled}` : 'Pickup requested' })
+          }
+          if (action === 'label') {
+            const url = await getLabel(o.shiprocket_shipment_id)
+            return json({ ok: true, url })
+          }
+          if (action === 'cancel-shipment') {
+            await cancelShipment(o.shiprocket_order_id)
+            return json({ ok: true, message: 'Shipment cancelled in Shiprocket' })
+          }
         }
         return json({ error: 'Unknown action' }, 400)
       }

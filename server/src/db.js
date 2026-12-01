@@ -72,3 +72,14 @@ export async function requireAdmin(request) {
   const rows = await select(`admins?user_id=eq.${encodeURIComponent(user.id)}&select=user_id`)
   return rows.length > 0
 }
+
+// Small server-only key/value store (public.integration_state — RLS on, no policies,
+// so only the service_role key can read/write it). Used to share the Shiprocket
+// token across serverless instances and to pause logins after a rejected attempt.
+export async function getState(key) {
+  const rows = await select(`integration_state?key=eq.${encodeURIComponent(key)}&select=value`)
+  return rows[0]?.value ?? null
+}
+export const setState = (key, value) =>
+  call('integration_state', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }) })
+export const clearState = (key) => call(`integration_state?key=eq.${encodeURIComponent(key)}`, { method: 'DELETE' })

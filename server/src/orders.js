@@ -3,6 +3,7 @@
 import { addEvent, getOrder, insert, rpc, select, update } from './db.js'
 import { notify } from './email.js'
 import { createRefund } from './razorpay.js'
+import { STATUS_MAP, trackAwb, trackingUrl } from './shiprocket.js'
 
 export class OrderError extends Error {
   constructor(message, status = 400) {
@@ -62,12 +63,48 @@ export const refundable = async (o) => {
 }
 
 /**
- * Pull the latest courier status for an order. Shiprocket is not wired up yet
- * (see config.shiprocketLive — always false), so this is a no-op today; the daily
- * cron calls it as a safety net. Fill in the real implementation when Shiprocket
- * is confirmed and switch config.shiprocketLive() on.
+ * Pull the latest courier status for an order from Shiprocket and move the order
+ * on (for when the webhook is not set up). The daily cron calls this as a safety net.
  */
 export async function syncTracking(orderId) {
-  void orderId
-  return { status: 'shipped', courier: 'No update yet (Shiprocket not configured)' }
+  const o = await getOrder(`id=eq.${encodeURIComponent(orderId)}`)
+  if (!o?.awb) throw new OrderError('This order has no AWB / tracking number yet.')
+  const t = await trackAwb(o.awb)
+  const next = STATUS_MAP[t.status.toLowerCase()]
+  if (t.url && !o.tracking_url) await update('orders', `id=eq.${o.id}`, { tracking_url: t.url })
+  if (next && next !== o.status && canMove(o.status, next)) {
+    await changeStatus(o.id, next, { note: `Courier: ${t.status}${t.location ? ` - ${t.location}` : ''}` })
+    return { status: next, courier: t.status }
+  }
+  return { status: o.status, courier: t.status || 'No update yet' }
+}
+
+/**
+ * Shiprocket fulfillment webhook: match the shipment to an order and move it through
+ * the order stages (with the customer emails changeStatus sends).
+ * Returns a short status object for the route to log.
+ */
+export async function handleFulfillmentWebhook(p) {
+  const awb = String(p.awb || '').trim()
+  const raw = String(p.current_status || p.shipment_status || '').trim().toLowerCase()
+  if (!raw) return {}
+
+  const order =
+    (awb && (await getOrder(`awb=eq.${encodeURIComponent(awb)}`).catch(() => null))) ||
+    (p.order_id && (await getOrder(`order_no=eq.${encodeURIComponent(p.order_id)}`).catch(() => null))) ||
+    (p.sr_order_id && (await getOrder(`shiprocket_order_id=eq.${encodeURIComponent(p.sr_order_id)}`).catch(() => null)))
+  if (!order) return { matched: false }
+
+  if (awb && order.awb !== awb) {
+    await update('orders', `id=eq.${order.id}`, { awb, tracking_no: awb, tracking_url: trackingUrl(awb), ...(p.courier_name ? { courier: p.courier_name } : {}) }).catch(() => {})
+  }
+  const next = STATUS_MAP[raw]
+  const where = p.current_location || p.city
+  const note = `Courier: ${p.current_status || p.shipment_status}${where ? ` - ${where}` : ''}`
+  if (next && next !== order.status && canMove(order.status, next)) {
+    await changeStatus(order.id, next, { note })
+    return { matched: true, status: next }
+  }
+  await addEvent(order.id, order.status, note).catch(() => {})
+  return { matched: true, status: order.status }
 }
