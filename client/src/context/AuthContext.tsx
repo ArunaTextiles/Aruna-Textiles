@@ -36,9 +36,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // one-time read of the URL's auth-link params (signup / recovery / magic-link)
   const link = useMemo(() => linkFromUrl(), [])
-  const isRecovery = !!(link.tokenHash && link.type === 'recovery')
-  // arrived via a confirmation/magic link: an implicit-flow ?token_hash=… or a legacy ?code=…
-  const cameFromLink = !!(link.tokenHash || /[?&#]code=/.test(window.location.href))
+  // recovery context: a ?token_hash=…&type=recovery link OR the default-template
+  // fragment (#access_token=…&type=recovery) that detectSessionInUrl exchanges on load.
+  // Must match the fragment shape too, otherwise a reset link would be treated as a
+  // plain sign-in and forward the user OFF the reset form.
+  const hasSessionFragment = /[?&#](access_token|refresh_token|code)=/.test(window.location.href)
+  const isRecovery = link.type === 'recovery' && !!(link.tokenHash || hasSessionFragment)
+  // arrived via an email link: a custom ?token_hash=…/#/token_hash=… link, or the
+  // DEFAULT-template fragment (#access_token=… / ?code=…) that detectSessionInUrl consumes.
+  const cameFromLink = !!(link.tokenHash || hasSessionFragment)
 
   const fireConfirmed = () => {
     if (confirmed.current) return
@@ -48,7 +54,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const tidyUrl = () => {
     const url = new URL(window.location.href)
     ;['code', 'token_hash', 'type', 'error_code', 'error_description', 'next', 'passwordReset'].forEach((k) => url.searchParams.delete(k))
-    window.history.replaceState(null, '', url.pathname + (url.search || ''))
+    // drop a session fragment (#access_token=…&type=… — the default-template link shape)
+    if (/[?&](access_token|refresh_token|code|token_hash)=/.test(url.hash)) url.hash = ''
+    window.history.replaceState(null, '', url.pathname + (url.search || '') + url.hash)
   }
 
   // A link just completed sign-in: toast + clean URL, then forward to the page the shopper

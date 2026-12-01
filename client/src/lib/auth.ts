@@ -135,12 +135,16 @@ export async function setNewPassword(password: string) {
 
 // Email links (reset password, confirm signup, magic link) use ?token_hash=…&type=… — verified here so
 // they work in any browser/device, and scanners that pre-open links can't use them (they don't run this).
+// Supabase's DEFAULT templates ship the same params in the URL HASH (#/type=recovery&token_hash=…)
+// for the implicit flow — so read BOTH the query string and the hash fragment. Without the
+// hash read, a click on the default link lands on "/" (the SPA ignores the hash) with no
+// auth happening: the classic "clicking the reset link sends me home" bug.
 export function linkFromUrl() {
   const q = new URLSearchParams(window.location.search)
   const h = new URLSearchParams(window.location.hash.replace(/^#/, ''))
   return {
-    tokenHash: q.get('token_hash'),
-    type: q.get('type'),
+    tokenHash: q.get('token_hash') || h.get('token_hash'),
+    type: q.get('type') || h.get('type'),
     errorCode: q.get('error_code') || h.get('error_code'),
     errorText: q.get('error_description') || h.get('error_description'),
   }

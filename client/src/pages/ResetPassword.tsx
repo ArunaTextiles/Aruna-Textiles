@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getUser, linkFromUrl, verifyEmailLink, setNewPassword, sendPasswordReset, onPasswordRecovery } from '../lib/auth'
+import { getUser, linkFromUrl, verifyEmailLink, setNewPassword, sendPasswordReset, onPasswordRecovery, signOut } from '../lib/auth'
 import { hasSupabase } from '../lib/supabase'
 import { passwordProblem } from '../lib/auth'
 import { peekDestination } from '../lib/destination'
@@ -75,6 +75,10 @@ export default function ResetPassword() {
     setBusy(true); setMsg('')
     try {
       await setNewPassword(pw.password)
+      // End the recovery session so the app stays LOCKED until they actively sign in
+      // with the new password (spec: invalidate sessions after a reset; "only allow
+      // into the application after sign-in is verified").
+      await signOut().catch(() => {})
       setStage('done')
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Could not set the new password just now. Try again.')

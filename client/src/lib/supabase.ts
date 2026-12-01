@@ -18,12 +18,14 @@ export function supabase(): SupabaseClient {
       // browser or profile — not just the one that created the account. (PKCE links only work in
       // the originating profile, because the code_verifier lives in that profile's storage.)
       flowType: 'implicit',
-      // detectSessionInUrl is OFF deliberately: the automatic exchange raced the explicit
-      // verifyEmailLink() calls and "consumed" recovery tokens before the reset form could
-      // read them ("clicking the link signs me in but the reset form never shows"). All
-      // token_hash links (signup / magic / recovery) are now verified explicitly in
-      // AuthContext / ResetPassword, so we control exactly when and how each one lands.
-      detectSessionInUrl: false,
+      // detectSessionInUrl ON: Supabase's default (uncustomized) templates deliver the
+      // session as a URL fragment (#access_token=…&type=recovery) after a 303 from
+      // supabase.co/verify. This flag is what makes supabase-js consume that fragment on
+      // load — without it the default-template links "sign in but the reset form never
+      // shows." It does NOT race the explicit custom-link path: custom templates deliver
+      // ?token_hash=… in the QUERY (no fragment), which supabase-js leaves alone and which
+      // we verify ourselves via verifyEmailLink(). The two link shapes never co-occur.
+      detectSessionInUrl: true,
       storageKey: AUTH_STORAGE_KEY,
     },
   })
