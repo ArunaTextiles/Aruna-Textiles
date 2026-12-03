@@ -64,7 +64,7 @@ export default function Orders() {
 
       <div className="a-search">
         <Icon d={I.search} size={16} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search order no., name, email, phone, PIN or AWB" aria-label="Search orders" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search order, name, phone, PIN…" aria-label="Search orders" />
       </div>
 
       {!orders ? <p className="a-muted">Loading orders…</p> : list.length === 0 ? <Empty>No orders here.</Empty> : (

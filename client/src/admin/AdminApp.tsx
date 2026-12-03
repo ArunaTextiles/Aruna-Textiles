@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { adminSignOut, adminStatus, admin, type AdminOrder } from './api'
-import { BrandMark, Icon, I, cx } from './ui'
+import { Icon, I, cx } from './ui'
 import Login from './Login'
 import Dashboard from './pages/Dashboard'
 import Orders from './pages/Orders'
@@ -77,39 +77,67 @@ export default function AdminApp() {
   )
 }
 
+// Compact brand lockup (brand rule: icon-only mark in small spaces, original colours on a light tile)
+function Lockup() {
+  return (
+    <span className="a-lockup">
+      <span className="a-lockup__tile"><img src="/images/brand/aruna-mark.png" alt="" /></span>
+      <span className="a-lockup__word"><b>Aruna</b><small>Textiles</small></span>
+      <span className="a-lockup__tag">Admin</span>
+    </span>
+  )
+}
+
 function Shell({ email, onSignOut }: { email: string; onSignOut: () => void }) {
   const [open, setOpen] = useState(false)
   const { pathname } = useLocation()
   const { orders } = useOrders()
   useEffect(() => setOpen(false), [pathname])
+  useEffect(() => {
+    if (!open) return
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [open])
   const toFulfil = orders?.filter((o) => ['placed', 'confirmed', 'packed'].includes(o.status)).length || 0
+  const initial = (email || 'A').trim().charAt(0).toUpperCase()
 
   return (
     <div className="a-shell">
-      <aside className={cx('a-side', open && 'is-open')}>
-        <Link to="/admin" className="a-side__brand" aria-label="Aruna Textiles admin — overview">
-          <BrandMark size="md" label="Admin dashboard" />
-        </Link>
+      <aside className={cx('a-side', open && 'is-open')} aria-label="Admin navigation">
+        <div className="a-side__head">
+          <Link to="/admin" className="a-side__brand" aria-label="Aruna Textiles admin — overview"><Lockup /></Link>
+          <button className="a-side__close" aria-label="Close menu" onClick={() => setOpen(false)}>✕</button>
+        </div>
+
         <nav className="a-side__nav">
+          <p className="a-side__group">Store</p>
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('a-side__link', isActive && 'is-active')}>
-              <Icon d={n.icon} size={17} /> {n.label}
-              {n.to === '/admin/orders' && toFulfil > 0 && <span className="a-count">{toFulfil}</span>}
+            <NavLink key={n.to} to={n.to} end={n.end} title={n.label} className={({ isActive }) => cx('a-side__link', isActive && 'is-active')}>
+              <Icon d={n.icon} size={18} />
+              <span className="a-side__label">{n.label}</span>
+              {n.to === '/admin/orders' && toFulfil > 0 && <span className="a-count" aria-label={`${toFulfil} to fulfil`}>{toFulfil}</span>}
             </NavLink>
           ))}
         </nav>
+
         <div className="a-side__foot">
-          <a href="/" target="_blank" rel="noreferrer" className="a-side__link"><Icon d={I.ext} size={17} /> View store</a>
-          <p className="a-side__who" title={email}>{email}</p>
-          <button className="a-side__link" onClick={onSignOut}><Icon d={I.out} size={17} /> Sign out</button>
+          <a href="/" target="_blank" rel="noreferrer" className="a-side__link" title="View store"><Icon d={I.ext} size={18} /><span className="a-side__label">View store</span></a>
+          <div className="a-side__user" title={email}>
+            <span className="a-side__avatar" aria-hidden="true">{initial}</span>
+            <span className="a-side__label a-side__email">{email}</span>
+            <button className="a-side__out" onClick={onSignOut} title="Sign out" aria-label="Sign out"><Icon d={I.out} size={17} /></button>
+          </div>
+          <p className="a-side__tagline">Handwoven rugs &amp; carpets<br />Panipat, India</p>
         </div>
       </aside>
       {open && <div className="a-scrim" onClick={() => setOpen(false)} />}
 
       <div className="a-main">
         <header className="a-top">
-          <button className="a-top__menu" aria-label="Open menu" onClick={() => setOpen(true)}><Icon d={I.menu} size={20} /></button>
-          <Link to="/admin" className="a-top__brand" aria-label="Overview"><BrandMark size="sm" /></Link>
+          <button className="a-top__menu" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}><Icon d={I.menu} size={20} /></button>
+          <Link to="/admin" className="a-top__brand" aria-label="Overview"><Lockup /></Link>
+          <a href="/" target="_blank" rel="noreferrer" className="a-top__store" aria-label="View store"><Icon d={I.ext} size={18} /></a>
         </header>
         <main className="a-page">
           <Routes>
