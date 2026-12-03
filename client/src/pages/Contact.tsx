@@ -4,7 +4,7 @@ import { Socials } from '../components/Icons'
 // Matches the original #contact section exactly (.contact-hero + .contact2).
 export default function Contact() {
   return (
-    <section className="sec contact-hero" id="contact">
+    <section className="sec contact-hero contact-page" id="contact">
       <img
         className="contact-bg"
         src="/images/hq/maroon-still-1774.webp"

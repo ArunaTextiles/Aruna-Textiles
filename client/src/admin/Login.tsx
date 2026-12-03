@@ -112,12 +112,12 @@ export default function Login({ pendingCode, onVerified }: { pendingCode?: boole
             </label>
             {err && <p className="a-err" role="alert">{err}</p>}
             <Button type="submit" busy={busy} className="a-btn--block">Continue</Button>
-            <p className="a-login__note">After your password we email a one-time code to finish signing in.</p>
+            <p className="a-login__note a-login__lead">After your password we email a one-time code to finish signing in.</p>
           </form>
         ) : (
           <form onSubmit={submitCode} className="a-login__form">
             <h1>Check your email</h1>
-            <p className="a-login__note" style={{ marginTop: 0 }}>{sentTo ? <>We sent a 6-digit code to <b>{sentTo}</b>.</> : 'Enter the 6-digit code we emailed you.'} It expires in 10 minutes.</p>
+            <p className="a-login__note a-login__lead" style={{ marginTop: 0 }}>{sentTo ? <>We sent a 6-digit code to <b>{sentTo}</b>.</> : 'Enter the 6-digit code we emailed you.'} It expires in 10 minutes.</p>
             <input
               ref={codeRef}
               className="a-code"

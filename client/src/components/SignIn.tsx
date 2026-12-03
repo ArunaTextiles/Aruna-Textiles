@@ -267,7 +267,7 @@ export default function SignIn({
 
           <button type="submit" disabled={busy || (mode === 'code-verify' && otpTries >= MAX_OTP_ATTEMPTS)} className="auth-submit">
             {busy ? <><span className="auth-spinner" aria-hidden="true" /> Please wait…</> :
-              <span>{[{ signin: 'Sign in', signup: 'Create account', forgot: 'Email me a reset link', code: 'Email me a code', 'code-verify': 'Verify code' } as const][mode]} <Arrow /></span>}
+              <span>{({ signin: 'Sign in', signup: 'Create account', forgot: 'Email me a reset link', code: 'Email me a code', 'code-verify': 'Verify code', sent: 'Continue' } as Record<Mode, string>)[mode]} <Arrow /></span>}
           </button>
 
           <div className="auth-switch">

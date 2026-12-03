@@ -21,6 +21,7 @@ export default function Shop() {
   const [params, setParams] = useSearchParams()
   const cat = (params.get('cat') as Technique | null) || ''
   const q = params.get('q') || ''
+  const [added, setAdded] = useState('') // brief "Added" confirmation on the card
   const [sort, setSort] = useState<SortMode>('feat')
   const nav = useNavigate()
   const [all, setAll] = useState<Product[]>(() => cachedProducts()?.products || seedProducts)
@@ -131,19 +132,25 @@ export default function Shop() {
                         onClick={(e) => { e.stopPropagation(); toggleWish(p.id) }}>
                         <svg width="17" height="17" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-9.5-9C1 8.5 2.5 5 6 5c2 0 3.5 1.5 6 4 2.5-2.5 4.5-4 6.5-4 3.5 0 4.5 3.5 3.5 7-2.5 4.5-10 9-10 9z" /></svg>
                       </button>
+                      <button className={`pcard-quick ${added === p.id ? 'is-added' : ''}`} aria-label={`Add ${p.name} to bag`}
+                        onClick={(e) => { e.stopPropagation(); add(p); setAdded(p.id); setTimeout(() => setAdded((v) => (v === p.id ? '' : v)), 1600) }}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          {added === p.id ? <path d="M5 12l5 5L20 7" /> : <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0" />}
+                        </svg>
+                        <span>{added === p.id ? 'Added' : 'Add to bag'}</span>
+                      </button>
                     </div>
                     <div className="pcard-body">
-                      <div className="p-cat">{p.technique}</div>
-                      <div className="nm">{p.name}</div>
-                      {p.collection && <div className="sub">{p.collection}</div>}
-                      <div className="pcard-price"><span className="from">From</span>{fmtINR(p.price)}</div>
-                      {p.colours?.length ? (
-                        <div className="pcard-swatches">{p.colours.slice(0, 4).map((c) => <i key={c.name} style={{ background: c.hex }} title={c.name} />)}</div>
-                      ) : null}
-                      <button className="pcard-quick" onClick={(e) => { e.stopPropagation(); add(p) }}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0" /></svg>
-                        Quick Add
-                      </button>
+                      <div className="pcard-eyebrow">{p.technique}</div>
+                      <h3 className="nm">{p.name}</h3>
+                      <div className="pcard-meta">
+                        <span className="pcard-price num"><span className="from">from</span>{fmtINR(p.price)}</span>
+                        {p.colours?.length ? (
+                          <span className="pcard-swatches" aria-label={`${p.colours.length} colours`}>
+                            {p.colours.slice(0, 4).map((c) => <i key={c.name} style={{ background: c.hex }} title={c.name} />)}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </motion.div>
                 ))}

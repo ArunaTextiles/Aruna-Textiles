@@ -69,7 +69,7 @@
 }
 @media (max-width: 1180px) { .prod-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 860px)  { .prod-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 540px)  { .prod-grid { grid-template-columns: 1fr; } }
+@media (max-width: 540px)  { .prod-grid { grid-template-columns: repeat(2, 1fr); } }
 
 .p-card {
   background: var(--white); border: 1px solid var(--line); border-radius: 3px;
@@ -569,3 +569,6 @@
   .foot .brand-tag, .footer .brand-tag { display: block; font-size: 8.5px; letter-spacing: .26em; }
   .foot .brand, .footer .brand { padding: 10px 12px; }
 }
+
+/* Contact as its own page: start below the fixed header (the home-page section doesn't need this) */
+.contact-hero.contact-page { margin-top: var(--navh, 76px); }
