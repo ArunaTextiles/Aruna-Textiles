@@ -78,7 +78,7 @@ export function buildApp() {
     const b = req.body || {}
     // Signature arrives as razorpay_* from the checkout modal; the webhook is the source of truth.
     try {
-      const r = await confirmPayment(b, { verified: b.verified === true })
+      const r = await confirmPayment(b)
       res.json({ ok: true, orderNo: r.orderNo })
     } catch (e) {
       res.status(e?.status || 400).json({ error: e.message || 'Could not verify the payment.' })
