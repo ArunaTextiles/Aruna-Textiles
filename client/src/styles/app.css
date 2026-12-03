@@ -34,7 +34,7 @@
 .cz-scrim { overflow: hidden; }
 
 /* ---------- page shell ---------- */
-.page { padding-top: 78px; min-height: 60vh; }
+.page { padding-top: var(--nav-h, 78px); min-height: 60vh; }
 .page .wrap { padding-top: clamp(40px, 6vw, 88px); }
 .muted { color: var(--ink-soft); padding: 40px 0; }
 
@@ -571,4 +571,4 @@
 }
 
 /* Contact as its own page: start below the fixed header (the home-page section doesn't need this) */
-.contact-hero.contact-page { margin-top: var(--navh, 76px); }
+.contact-hero.contact-page { margin-top: var(--nav-h, 76px); }

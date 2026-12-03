@@ -69,6 +69,23 @@ export default function Nav() {
     return () => window.removeEventListener('scroll', update)
   }, [pathname, banner])
 
+  // Publish the header's real height as --nav-h so every page starts just below it. The header
+  // is taller on wide screens (logo + "Woven to Endure") than on phones, so a fixed padding
+  // either hid content under it or left a gap. Measured in its resting state only (banner pages
+  // shrink it to "solid" on scroll), so the page never jumps while scrolling.
+  useEffect(() => {
+    const el = document.getElementById('nav')
+    if (!el) return
+    const measure = () => {
+      if (banner && el.classList.contains('solid')) return
+      document.documentElement.style.setProperty('--nav-h', `${Math.ceil(el.getBoundingClientRect().height)}px`)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [banner, solid])
+
   useEffect(() => {
     document.body.style.overflow = menu ? 'hidden' : ''
     return () => { document.body.style.overflow = '' }

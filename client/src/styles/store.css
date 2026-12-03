@@ -600,3 +600,38 @@
   .shop-toolbar-right .sort-sel { max-width: none; width: 100%; }
   .pcard-body .nm { font-size: 14.5px; }
 }
+
+/* ═════════════ PRODUCT PAGE — sized to the screen on every device ═════════════
+   The photo used to be a square as wide as half the page (632–954px), taller than most
+   laptop screens and the whole first view on tablets. Now it is fitted to the visible
+   height, stays in view (sticky) while the details scroll, and the page sits below the
+   real header height (--nav-h, measured by the Nav). */
+.pdp { --pdp-img: clamp(320px, calc(100vh - var(--nav-h, 78px) - 150px), 46vw); grid-template-columns: auto minmax(0, 1fr); gap: clamp(28px, 4vw, 72px); padding: clamp(12px, 2vw, 24px) 0 64px; }
+@supports (height: 100svh) { .pdp { --pdp-img: clamp(320px, calc(100svh - var(--nav-h, 78px) - 150px), 46vw); } }
+.pdp-media { position: sticky; top: calc(var(--nav-h, 78px) + 16px); width: var(--pdp-img); }
+/* desktop: a square fitted to the visible height, lined up with the breadcrumb */
+.pdp-media .main { aspect-ratio: 1 / 1; width: 100%; border-radius: 2px; }
+.pdp-info { max-width: 620px; }
+.pdp-thumbs { justify-content: flex-start; }
+.pdp-thumbs button { width: 64px; height: 76px; }
+.crumbs { padding-top: clamp(14px, 2vw, 22px); }
+.pdp-title { font-size: clamp(28px, 3vw, 42px); }
+.pdp-price { font-size: clamp(30px, 3vw, 40px); }
+.pdp-trust { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+@media (min-width: 1400px) { .pdp-trust { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* tablets (iPad portrait / landscape): keep photo + details side by side */
+@media (min-width: 760px) and (max-width: 1040px) {
+  .pdp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pdp-media { width: auto; }
+  .pdp-media .main { aspect-ratio: 4 / 5; max-height: calc(100vh - var(--nav-h, 78px) - 140px); }
+  .pdp-cta-row { grid-template-columns: 1fr; }
+}
+/* phones / small tablets: photo on top, compact square, details below */
+@media (max-width: 759px) {
+  .pdp { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .pdp-media { position: static; width: auto; }
+  .pdp-media .main { aspect-ratio: 1 / 1; max-height: 62vh; max-height: 62svh; }
+  .pdp-thumbs { justify-content: flex-start; }
+  .pdp-thumbs button { width: 58px; height: 68px; }
+}
