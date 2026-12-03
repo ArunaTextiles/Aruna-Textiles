@@ -1,6 +1,8 @@
 // Admin API.
 //   POST /api/admin/code  { action: 'status' | 'send' | 'verify' | 'signout', code }
 //        Sign-in step 2: a 6-digit code emailed via Brevo (server/src/adminCode.js).
+//   POST /api/admin/code  { action: 'forgot', email } · { action: 'reset', email, code, password }
+//        Forgot password: emailed reset code, then a new password (no session needed).
 // Every other route needs a VERIFIED admin session: a Supabase session of a user listed in
 // public.admins whose session also passed the emailed-code step (valid 12 hours).
 //   GET  /api/admin/orders           — latest 200 orders
@@ -14,7 +16,7 @@
 import { confirmPayment, pushToShiprocket } from '../../server/src/checkout.js'
 import { mailLive, paymentsLive, serverReady, shiprocketLive } from '../../server/src/config.js'
 import { notify } from '../../server/src/email.js'
-import { adminStatus, endSession, sendCode, verifiedAdmin, verifyCode } from '../../server/src/adminCode.js'
+import { CodeError, adminStatus, endSession, forgotPassword, resetPassword, sendCode, verifiedAdmin, verifyCode } from '../../server/src/adminCode.js'
 import { insert, select, update } from '../../server/src/db.js'
 import { json, lastSegment, notReady, readJson } from '../../server/src/http.js'
 import { changeStatus, reconcilePayment, refundOrder, refundable, syncTracking } from '../../server/src/orders.js'
@@ -48,15 +50,18 @@ const guard = (fn) => async (request) => {
 
 async function codeRoute(request) {
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405)
-  const { action, code } = await readJson(request)
+  const { action, code, email, password } = await readJson(request)
   try {
     if (action === 'status') return json(await adminStatus(request))
     if (action === 'send') return json(await sendCode(request))
     if (action === 'verify') return json(await verifyCode(request, code))
     if (action === 'signout') return json(await endSession(request))
+    if (action === 'forgot') return json(await forgotPassword(email))
+    if (action === 'reset') return json(await resetPassword(email, code, password))
     return json({ error: 'Unknown action' }, 400)
   } catch (e) {
-    if (e?.status && e.status < 600) return json({ error: e.message }, e.status)
+    // only our own sign-in messages reach the browser — never raw database / auth errors
+    if (e instanceof CodeError) return json({ error: e.message }, e.status || 400)
     console.error('[admin code]', e)
     return json({ error: 'Could not complete the sign-in step. Please try again.' }, 500)
   }

@@ -80,6 +80,14 @@ export const adminCodeEmail = (code, minutes) => ({
 <p style="color:#A24E2A;">If this wasn’t you, don’t share the code — change your password straight away (Supabase &gt; Authentication &gt; Users).</p>`),
 })
 
+export const adminResetEmail = (code, minutes) => ({
+  subject: `${code} is your Aruna Textile admin password reset code`,
+  html: shell('Reset your admin password', `<p>We received a request to reset the password for the Aruna Textile admin dashboard. Enter this code on the reset screen:</p>
+<p style="margin:24px 0;text-align:center;"><span style="display:inline-block;padding:14px 22px 14px 32px;background:#FFFFFF;border:1px solid #E7DCC9;font-family:Arial,Helvetica,sans-serif;font-weight:bold;font-size:34px;letter-spacing:10px;color:#1E1812;">${esc(code)}</span></p>
+<p>The code works once and expires in ${minutes} minutes. After the reset, sign in with your new password and the sign-in code we email you.</p>
+<p style="color:#A24E2A;">If you didn’t ask for this, ignore this email — your password stays the same.</p>`),
+})
+
 // ── templates ──
 export const templates = {
   confirmed: (o) => ({

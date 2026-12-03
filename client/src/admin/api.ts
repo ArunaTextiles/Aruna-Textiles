@@ -58,6 +58,17 @@ export async function signInWithPassword(email: string, password: string): Promi
 export const resendCode = () => call<{ to: string }>('code', { body: { action: 'send' } })
 export const verifyCode = (code: string) => call<{ verified: boolean; email: string }>('code', { body: { action: 'verify', code } })
 
+// forgot password — works without a session; the answer never reveals whether the email is an admin
+export const forgotPassword = (email: string) => call<{ sent: boolean; message: string }>('code', { body: { action: 'forgot', email: email.trim().toLowerCase() } })
+export const resetPassword = (email: string, code: string, password: string) =>
+  call<{ ok: boolean; message: string }>('code', { body: { action: 'reset', email: email.trim().toLowerCase(), code, password } })
+export function passwordProblem(pw: string) {
+  if (pw.length < 10) return 'Use at least 10 characters.'
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Use both letters and numbers.'
+  if (/^(password|12345678|qwerty|aruna)/i.test(pw)) return 'That password is too easy to guess.'
+  return ''
+}
+
 export async function adminSignOut() {
   await call('code', { body: { action: 'signout' } }).catch(() => {})
   if (hasSupabase) await supabase().auth.signOut().catch(() => {})

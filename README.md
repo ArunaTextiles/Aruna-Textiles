@@ -22,7 +22,7 @@ aruna-fullstack/
 | Who | How they sign in | Emails sent by |
 |---|---|---|
 | Customers | Supabase Auth: **email + 6-digit code**, or **email + password** (sign-up confirmed by email, forgot-password by email link) | Supabase → **Brevo SMTP**, Aruna templates in `db/email-templates/` |
-| Admins | **Password, then a 6-digit code** emailed to the admin. The code is tied to that sign-in session, stored only as a hash, expires in 10 min, 5 tries, 45 s resend limit. Session valid 12 h. | Our API → **Brevo API** |
+| Admins | **Password, then a 6-digit code** emailed to the admin. The code is tied to that sign-in session, stored only as a hash, expires in 10 min, 5 tries, 45 s resend limit. Session valid 12 h. **Forgot password:** emailed 6-digit reset code (same limits; never reveals whether an email is an admin) → new password (10+ chars) → every admin session of that account is signed out → sign in again with password + code. | Our API → **Brevo API** |
 
 A password alone never gives admin access: the database's `is_admin()` (used by every admin
 security rule) and the API (`verifiedAdmin`) both require the emailed-code step.
@@ -34,7 +34,7 @@ security rule) and the API (`verifiedAdmin`) both require the emailed-code step.
 2. `db/007_shiprocket.sql` — Shiprocket columns + token store
 3. `db/008_seed_catalog.sql` — catalogue (or `node server/scripts/seed-catalog.mjs`)
 4. `db/009_order_timeline.sql` — real order timeline for the customer tracking page
-5. `db/010_admin_login_code.sql` — admin 2-step sign-in
+5. `db/010_admin_login_code.sql` — admin 2-step sign-in + admin forgot password
 6. Make yourself an admin: create the user in **Authentication → Users → Add user** (tick
    *Auto Confirm*), then
    ```sql

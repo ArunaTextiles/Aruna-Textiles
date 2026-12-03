@@ -7,8 +7,8 @@
 //     policy) and verifiedAdmin() (used by /api/admin/*) both require it.
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto'
 import { config, mailLive } from './config.js'
-import { currentUser, insert, remove, select, update } from './db.js'
-import { adminCodeEmail, sendEmail } from './email.js'
+import { currentUser, insert, remove, rpc, select, update } from './db.js'
+import { adminCodeEmail, adminResetEmail, sendEmail } from './email.js'
 
 const CODE_MINUTES = 10
 const MAX_TRIES = 5
@@ -120,4 +120,85 @@ export async function endSession(request) {
     await remove('admin_login_codes', `session_id=eq.${sessionId}`).catch(() => {})
   }
   return { ok: true }
+}
+
+// ─────────── forgot password (no session needed) ───────────
+// 1. forgotPassword(email): if the email belongs to an admin, email a 6-digit reset code (Brevo).
+//    The answer is identical either way, so the form can't be used to discover admin emails.
+// 2. resetPassword(email, code, password): checks the code (hash, 10 min, 5 tries), sets the new
+//    password through the Supabase Auth admin API, and ends every verified admin session of
+//    that account — the admin then signs in again with the new password + an emailed code.
+const RESET_SENT = { sent: true, message: 'If that email belongs to an admin, a reset code is on its way. It expires in 10 minutes.' }
+const cleanEmail = (e) => String(e || '').trim().toLowerCase()
+const resetHash = (code, email) => createHash('sha256').update(`${config.supabaseSecret}:reset:${email}:${code}`).digest('hex')
+
+export function passwordProblem(pw) {
+  if (typeof pw !== 'string' || pw.length < 10) return 'Use at least 10 characters for an admin password.'
+  if (pw.length > 72) return 'Use at most 72 characters.'
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Use both letters and numbers.'
+  if (/^(password|12345678|qwerty|aruna)/i.test(pw)) return 'That password is too easy to guess.'
+  return ''
+}
+
+async function adminByEmail(email) {
+  const rows = await rpc('admin_user_by_email', { p_email: email }).catch(() => null)
+  const r = Array.isArray(rows) ? rows[0] : rows
+  return r?.user_id ? { id: r.user_id, email: r.email } : null
+}
+
+export async function forgotPassword(email) {
+  const e = cleanEmail(email)
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new CodeError('Enter a valid email address.')
+  if (!mailLive()) throw new CodeError('Email sending is not set up (BREVO_API_KEY / MAIL_FROM_EMAIL), so a reset code cannot be sent.', 503)
+  const user = await adminByEmail(e)
+  if (!user) return RESET_SENT
+  const [prev] = await select(`admin_reset_codes?email=eq.${encodeURIComponent(e)}&select=sent_at`)
+  if (prev && Date.now() - new Date(prev.sent_at).getTime() < RESEND_SECONDS * 1000) return RESET_SENT
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+  await insert('admin_reset_codes', {
+    email: e, user_id: user.id, code_hash: resetHash(code, e), attempts: 0,
+    expires_at: new Date(Date.now() + CODE_MINUTES * 60_000).toISOString(), sent_at: new Date().toISOString(),
+  }, { upsert: true })
+  const { subject, html } = adminResetEmail(code, CODE_MINUTES)
+  try {
+    await sendEmail({ to: user.email, subject, html })
+  } catch (err) {
+    console.error('[admin reset] email failed', err.message)
+  }
+  return RESET_SENT
+}
+
+export async function resetPassword(email, code, password) {
+  const e = cleanEmail(email)
+  const problem = passwordProblem(password)
+  if (problem) throw new CodeError(problem)
+  const clean = String(code || '').replace(/\D/g, '')
+  const [row] = await select(`admin_reset_codes?email=eq.${encodeURIComponent(e)}&select=*`)
+  const fail = 'That code is wrong or has expired. Request a new code.'
+  if (!row || new Date(row.expires_at).getTime() < Date.now()) throw new CodeError(fail)
+  if (row.attempts >= MAX_TRIES) throw new CodeError('Too many wrong codes. Request a new code.')
+  const a = Buffer.from(resetHash(clean, e))
+  const b = Buffer.from(row.code_hash)
+  if (clean.length !== 6 || a.length !== b.length || !timingSafeEqual(a, b)) {
+    await update('admin_reset_codes', `email=eq.${encodeURIComponent(e)}`, { attempts: row.attempts + 1 })
+    const left = MAX_TRIES - row.attempts - 1
+    throw new CodeError(left > 0 ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong codes. Request a new code.')
+  }
+  // still an admin? (could have been removed since the code was sent)
+  const user = await adminByEmail(e)
+  if (!user || user.id !== row.user_id) throw new CodeError(fail)
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(user.id)}`, {
+    method: 'PUT',
+    headers: { apikey: config.supabaseSecret, ...(config.supabaseSecret.startsWith('eyJ') ? { Authorization: `Bearer ${config.supabaseSecret}` } : {}), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    const msg = body.msg || body.message || body.error_description || ''
+    throw new CodeError(/weak|pwned|leak/i.test(msg) ? 'Please choose a stronger password — this one appears in known data leaks.' : `Could not update the password (${msg || res.status}).`)
+  }
+  await remove('admin_reset_codes', `email=eq.${encodeURIComponent(e)}`)
+  await remove('admin_verified_sessions', `user_id=eq.${user.id}`).catch(() => {})
+  await remove('admin_login_codes', `user_id=eq.${user.id}`).catch(() => {})
+  return { ok: true, message: 'Password changed. Sign in with your new password.' }
 }

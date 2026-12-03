@@ -1,5 +1,5 @@
 -- ============================================================
--- Aruna Textile — admin sign-in with a one-time email code (010)
+-- Aruna Textile — admin sign-in with a one-time email code + forgot password (010)
 -- Same design as the Kridhya reference. Run once in Supabase:
 -- SQL Editor > New query > paste this whole file > Run. Safe to re-run.
 --
@@ -29,7 +29,19 @@ create table if not exists public.admin_verified_sessions (
 );
 alter table public.admin_verified_sessions enable row level security;
 
+-- forgot-password codes, one per admin email (server only)
+create table if not exists public.admin_reset_codes (
+  email text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts int not null default 0,
+  sent_at timestamptz not null default now()
+);
+alter table public.admin_reset_codes enable row level security;
+
 grant select, insert, update, delete on table public.admin_login_codes to service_role;
+grant select, insert, update, delete on table public.admin_reset_codes to service_role;
 grant select, insert, update, delete on table public.admin_verified_sessions to service_role;
 grant select on table public.admins to service_role;
 
@@ -50,6 +62,18 @@ language sql stable security definer set search_path = public as $$
          and v.verified_at > now() - interval '12 hours'
      )
 $$;
+
+-- forgot password: look up an ADMIN by email (server only — never exposed to the browser)
+create or replace function public.admin_user_by_email(p_email text)
+returns table (user_id uuid, email text)
+language sql stable security definer set search_path = public, auth as $$
+  select u.id, u.email::text
+  from auth.users u join public.admins a on a.user_id = u.id
+  where lower(u.email) = lower(trim(p_email))
+  limit 1
+$$;
+revoke all on function public.admin_user_by_email(text) from public, anon, authenticated;
+grant execute on function public.admin_user_by_email(text) to service_role;
 
 grant execute on function public.is_admin_account() to authenticated;
 grant execute on function public.is_admin() to anon, authenticated;
