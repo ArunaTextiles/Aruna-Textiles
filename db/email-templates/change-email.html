@@ -1,17 +1,26 @@
 <!-- Supabase > Authentication > Emails > Templates > Change Email Address
-     Subject: Confirm your new email for Aruna Textile
+     Subject: Confirm your new email for Aruna Textiles
      Paste everything below into "Message body" (Source). Sent through Brevo SMTP. -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>Confirm your new email</title></head>
+<body style="margin:0;padding:0;background:#F1EADF;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1EADF;padding:28px 12px;"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FBF8F3;border:1px solid #C9A462;">
-<tr><td style="background:#1E1812;padding:26px 28px;text-align:center;">
-  <div style="font-family:Georgia,serif;font-size:22px;letter-spacing:8px;color:#C9A462;">ARUNA TEXTILE</div>
-  <div style="font-family:Georgia,serif;font-size:10px;letter-spacing:4px;color:#A24E2A;margin-top:6px;">WOVEN IN INDIA</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FBF8F3;border:1px solid #E7DCC9;">
+<tr><td style="background:#FFFFFF;padding:32px 28px 22px;text-align:center;">
+  <a href="{{ .SiteURL }}" style="text-decoration:none;display:inline-block;">
+    <img src="{{ .SiteURL }}/images/brand/aruna-logo-email.png" width="250" height="141" alt="ARUNA TEXTILES" style="display:block;margin:0 auto;width:250px;max-width:78%;height:auto;border:0;outline:none;font-family:Georgia,'Times New Roman',serif;font-size:26px;letter-spacing:6px;color:#8B3E1A;">
+  </a>
+  <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:18px auto 0;"><tr>
+    <td style="width:56px;border-top:1px solid #C9A462;font-size:0;line-height:0;">&nbsp;</td>
+    <td style="padding:0 10px;font-family:Georgia,serif;font-size:10px;line-height:10px;color:#C9A462;">&#9670;</td>
+    <td style="width:56px;border-top:1px solid #C9A462;font-size:0;line-height:0;">&nbsp;</td>
+  </tr></table>
+  <div style="margin-top:12px;font-family:Georgia,'Times New Roman',serif;font-size:11px;letter-spacing:4px;text-transform:uppercase;color:#8B3E1A;">Handwoven rugs &amp; carpets &middot; Panipat, India</div>
 </td></tr>
-<tr><td style="padding:30px 28px 8px;font-family:Georgia,serif;font-size:24px;color:#1E1812;">Confirm your new email</td></tr>
-<tr><td style="padding:0 28px 28px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.65;color:#62574B;">
-<p>Please confirm that you want to use <strong>{{ .NewEmail }}</strong> for your Aruna Textile account.</p><p style="margin:22px 0;"><a href="{{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=email_change" style="display:inline-block;background:#1E1812;color:#FBF8F3;text-decoration:none;font-family:Arial,sans-serif;font-size:12px;letter-spacing:2px;text-transform:uppercase;padding:13px 22px;">Confirm new email</a></p>
-<p style="margin-top:26px;font-size:12px;color:#8A7A66;">If you didn’t ask for this, you can ignore this email — nothing changes on your account.</p>
-</td></tr>
-<tr><td style="border-top:1px solid #E7DCC9;padding:18px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8A7A66;text-align:center;">
-  Handmade rugs &amp; carpets · <a href="{{ .SiteURL }}" style="color:#8A7A66;">arunatextiles.com</a>
-</td></tr></table></td></tr></table>
+<tr><td style="height:4px;background:#C9A462;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr><td style="padding:32px 32px 8px;font-family:Georgia,'Times New Roman',serif;font-size:25px;line-height:1.25;color:#1E1812;">Confirm your new email</td></tr>
+<tr><td style="padding:0 32px 30px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#62574B;"><p>Please confirm that you want to use <strong style="color:#1E1812;">{{ .NewEmail }}</strong> for your Aruna Textiles account.</p><p style="margin:22px 0;"><a href="{{ .SiteURL }}/account?token_hash={{ .TokenHash }}&type=email_change" style="display:inline-block;background:#8B3E1A;color:#FFFFFF;text-decoration:none;font-family:Arial,sans-serif;font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;padding:14px 26px;">Confirm new email</a></p><p style="margin-top:26px;font-size:12px;color:#8A7A66;">If you didn’t ask for this, you can ignore this email — nothing changes on your account.</p></td></tr>
+<tr><td style="background:#FFFFFF;border-top:1px solid #E7DCC9;padding:20px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#8A7A66;text-align:center;">
+  <span style="font-family:Georgia,serif;letter-spacing:3px;color:#8B3E1A;">ARUNA TEXTILES</span><br>
+  Handmade rugs &amp; carpets, finished by hand &middot; <a href="{{ .SiteURL }}" style="color:#8A7A66;">{{ .SiteURL }}</a>
+</td></tr></table></td></tr></table></body></html>

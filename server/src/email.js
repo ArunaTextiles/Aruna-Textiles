@@ -27,21 +27,41 @@ export async function sendEmail({ to, name, subject, html, cc }) {
 }
 
 // ── layout (Aruna's white + ivory theme) ──
-const shell = (title, inner) => `<!doctype html><html><body style="margin:0;background:#F1EADF;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1EADF;padding:28px 12px;"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FBF8F3;border:1px solid #C9A462;">
-<tr><td style="background:#1E1812;padding:26px 28px;text-align:center;">
-  <div style="font-family:Georgia,serif;font-size:22px;letter-spacing:8px;color:#C9A462;">ARUNA TEXTILE</div>
-  <div style="font-family:Georgia,serif;font-size:10px;letter-spacing:4px;color:#A24E2A;margin-top:6px;">WOVEN IN INDIA · SINCE 2016</div>
+// Header: the real Aruna logo (brand colours untouched) on a white band — the brown + peach
+// mark needs a light background to read clearly — with a brass ornament and the tagline.
+// The logo PNG is flattened onto white so dark-mode mail apps can't put it on black, and
+// its alt text is styled so the brand still reads when images are blocked.
+const LOGO_URL = () => `${config.siteUrl.replace(/\/+$/, '')}/images/brand/aruna-logo-email.png`
+const BRAND = { brown: '#8B3E1A', brass: '#C9A462', ink: '#1E1812', soft: '#62574B', ivory: '#FBF8F3', sand: '#F1EADF', line: '#E7DCC9' }
+
+export const emailHeader = () => `<tr><td style="background:#FFFFFF;padding:32px 28px 22px;text-align:center;">
+  <a href="${config.siteUrl}" style="text-decoration:none;display:inline-block;">
+    <img src="${LOGO_URL()}" width="250" height="141" alt="ARUNA TEXTILES" style="display:block;margin:0 auto;width:250px;max-width:78%;height:auto;border:0;outline:none;font-family:Georgia,'Times New Roman',serif;font-size:26px;letter-spacing:6px;color:${BRAND.brown};">
+  </a>
+  <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:18px auto 0;"><tr>
+    <td style="width:56px;border-top:1px solid ${BRAND.brass};font-size:0;line-height:0;">&nbsp;</td>
+    <td style="padding:0 10px;font-family:Georgia,serif;font-size:10px;line-height:10px;color:${BRAND.brass};">&#9670;</td>
+    <td style="width:56px;border-top:1px solid ${BRAND.brass};font-size:0;line-height:0;">&nbsp;</td>
+  </tr></table>
+  <div style="margin-top:12px;font-family:Georgia,'Times New Roman',serif;font-size:11px;letter-spacing:4px;text-transform:uppercase;color:${BRAND.brown};">Handwoven rugs &amp; carpets &middot; Panipat, India</div>
 </td></tr>
-<tr><td style="padding:30px 28px 8px;font-family:Georgia,serif;font-size:24px;color:#1E1812;">${esc(title)}</td></tr>
-<tr><td style="padding:0 28px 28px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.65;color:#62574B;">${inner}</td></tr>
-<tr><td style="border-top:1px solid #E7DCC9;padding:18px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8A7A66;text-align:center;">
-  Handmade rugs &amp; carpets, finished by hand · <a href="${config.siteUrl}" style="color:#8A7A66;">${esc(config.siteUrl.replace(/^https?:\/\//, ''))}</a>
+<tr><td style="height:4px;background:${BRAND.brass};font-size:0;line-height:0;">&nbsp;</td></tr>`
+
+export const shell = (title, inner) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${esc(title)}</title></head>
+<body style="margin:0;padding:0;background:${BRAND.sand};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BRAND.sand};padding:28px 12px;"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:${BRAND.ivory};border:1px solid ${BRAND.line};">
+${emailHeader()}
+<tr><td style="padding:32px 32px 8px;font-family:Georgia,'Times New Roman',serif;font-size:25px;line-height:1.25;color:${BRAND.ink};">${esc(title)}</td></tr>
+<tr><td style="padding:0 32px 30px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:${BRAND.soft};">${inner}</td></tr>
+<tr><td style="background:#FFFFFF;border-top:1px solid ${BRAND.line};padding:20px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#8A7A66;text-align:center;">
+  <span style="font-family:Georgia,serif;letter-spacing:3px;color:${BRAND.brown};">ARUNA TEXTILES</span><br>
+  Handmade rugs &amp; carpets, finished by hand &middot; <a href="${config.siteUrl}" style="color:#8A7A66;">${esc(config.siteUrl.replace(/^https?:\/\//, ''))}</a>
 </td></tr></table></td></tr></table></body></html>`
 
-const button = (href, label) =>
-  `<p style="margin:22px 0;"><a href="${href}" style="display:inline-block;background:#1E1812;color:#FBF8F3;text-decoration:none;font-family:Arial,sans-serif;font-size:12px;letter-spacing:2px;text-transform:uppercase;padding:13px 22px;">${esc(label)}</a></p>`
+export const button = (href, label) =>
+  `<p style="margin:22px 0;"><a href="${href}" style="display:inline-block;background:${BRAND.brown};color:#FFFFFF;text-decoration:none;font-family:Arial,sans-serif;font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;padding:14px 26px;">${esc(label)}</a></p>`
 
 const itemsTable = (o) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0;border-top:1px solid #E7DCC9;">
 ${o.items.map((i) => `<tr><td style="padding:10px 0;border-bottom:1px solid #E7DCC9;">${esc(i.name)}<br><span style="color:#8A7A66;font-size:12px;">${i.size ? esc(i.size) + ' · ' : ''}Qty ${i.qty}</span></td><td style="padding:10px 0;border-bottom:1px solid #E7DCC9;text-align:right;">${inr(i.price * i.qty)}</td></tr>`).join('')}
@@ -55,7 +75,7 @@ const first = (o) => esc(String(o.customer?.name || '').split(' ')[0] || 'there'
 export const adminCodeEmail = (code, minutes) => ({
   subject: `${code} is your Aruna Textile admin sign-in code`,
   html: shell('Your admin sign-in code', `<p>Someone signed in to the Aruna Textile admin dashboard with your password. To finish signing in, enter this code:</p>
-<p style="margin:24px 0;font-family:Georgia,serif;font-size:36px;letter-spacing:12px;color:#1E1812;text-align:center;">${esc(code)}</p>
+<p style="margin:24px 0;text-align:center;"><span style="display:inline-block;padding:14px 22px 14px 32px;background:#FFFFFF;border:1px solid #E7DCC9;font-family:Arial,Helvetica,sans-serif;font-weight:bold;font-size:34px;letter-spacing:10px;color:#1E1812;font-variant-numeric:lining-nums tabular-nums;">${esc(code)}</span></p>
 <p>The code works once and expires in ${minutes} minutes.</p>
 <p style="color:#A24E2A;">If this wasn’t you, don’t share the code — change your password straight away (Supabase &gt; Authentication &gt; Users).</p>`),
 })

@@ -48,7 +48,9 @@ security rule) and the API (`verifiedAdmin`) both require the emailed-code step.
   username = your Brevo SMTP login, password = a Brevo **SMTP key** (Brevo → SMTP & API → SMTP),
   sender = an address verified in Brevo, sender name `Aruna Textile`.
 - **Emails → Templates:** paste each file from `db/email-templates/` (subject is in its first line):
-  Magic Link, Confirm signup, Reset Password, Change Email Address.
+  Magic Link, Confirm signup, Reset Password, Change Email Address. They share the order emails'
+  layout (Aruna logo header); after changing `server/src/email.js` regenerate them with
+  `node scripts/build-auth-emails.mjs` and paste again.
 - **Rate limits:** with custom SMTP you can raise "emails per hour" (e.g. 100).
 - **Providers → Email:** Confirm email ON, minimum password length 8, leaked-password protection ON.
 
