@@ -470,3 +470,68 @@
 @media (hover: none) {
   .s-btn:active, .s-icon:active, .pcard-quick:active { transform: none; }
 }
+
+/* ═════════════ ORDER TRACKING (rebuilt) ═════════════ */
+.trk-empty { max-width: 560px; margin: 60px auto; text-align: center; display: grid; gap: 18px; justify-items: center; }
+.trk-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 18px 0 22px; border-bottom: 1px solid var(--edge); margin-bottom: 24px; }
+.trk-kicker { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--rust); }
+.trk-head h1 { font-size: clamp(26px, 3.4vw, 36px); margin: 4px 0 6px; letter-spacing: .01em; }
+.trk-meta { font-size: 13.5px; color: var(--muted); margin: 0; }
+.trk-meta b { color: var(--ink); font-weight: 500; }
+.trk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 20px; font: 500 11.5px 'Work Sans', sans-serif; letter-spacing: .14em; text-transform: uppercase; background: var(--brown); color: #fff !important; border: 1px solid var(--brown); cursor: pointer; text-decoration: none; transition: background .2s ease, border-color .2s ease; }
+.trk-btn:hover { background: var(--brown-2); border-color: var(--brown-2); }
+.trk-btn.ghost { background: #fff; color: var(--ink) !important; border-color: var(--edge); }
+.trk-btn.ghost:hover { border-color: var(--rust); color: var(--rust) !important; }
+
+.trk-status { background: #fff; border: 1px solid var(--edge); padding: clamp(20px, 3vw, 32px); margin-bottom: 18px; }
+.trk-hl h2 { font-size: clamp(24px, 3vw, 32px); margin: 0 0 6px; }
+.trk-hl p { margin: 0; color: var(--ink-soft); font-size: 14.5px; max-width: 520px; }
+.trk-status.is-cancelled, .trk-status.is-returned { background: #faf6f2; border-left: 3px solid #b0553a; }
+.trk-status.is-awaiting_payment { background: #fdf8ee; border-left: 3px solid var(--amber); }
+
+.trk-steps { --p: 0; list-style: none; margin: 30px 0 4px; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); position: relative; }
+.trk-steps::before, .trk-steps::after { content: ''; position: absolute; top: 13px; left: calc(100% / 12); height: 2px; background: var(--edge); width: calc(100% - 100% / 6); }
+.trk-steps::after { background: var(--green); width: calc((100% - 100% / 6) * var(--p)); }
+.trk-steps li { position: relative; z-index: 1; display: grid; justify-items: center; text-align: center; gap: 6px; padding: 0 4px; }
+.trk-dot { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 2px solid var(--edge); display: grid; place-items: center; color: #fff; }
+.trk-dot svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.trk-steps li.done .trk-dot, .trk-steps li.now .trk-dot { background: var(--green); border-color: var(--green); }
+.trk-steps li.now .trk-dot { box-shadow: 0 0 0 5px rgba(47, 138, 82, .16); }
+.trk-lbl { font-size: 12.5px; font-weight: 500; color: var(--muted); line-height: 1.3; }
+.trk-steps li.done .trk-lbl, .trk-steps li.now .trk-lbl { color: var(--ink); }
+.trk-dt { font-size: 11px; color: var(--muted); min-height: 14px; }
+
+.trk-ship { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 34px; }
+.trk-ship > div { display: grid; gap: 2px; }
+.trk-ship span { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.trk-ship b { font-weight: 500; font-size: 15px; }
+.trk-ship .trk-btn { margin-left: auto; }
+.trk-scans { list-style: none; margin: 18px 0 0; padding: 14px 0 0; border-top: 1px dashed var(--edge); display: grid; gap: 10px; }
+.trk-scans li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.trk-scans b { font-weight: 500; }
+.trk-scans span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+.trk-ph { width: 64px; height: 74px; background: var(--sand); flex: 0 0 auto; }
+.trk-sum { margin: 0; padding: 14px 20px 18px; border-top: 1px solid var(--edge); display: grid; gap: 8px; font-size: 14px; }
+.trk-sum > div { display: flex; justify-content: space-between; gap: 12px; }
+.trk-sum dt { color: var(--ink-soft); }
+.trk-sum dd { margin: 0; }
+.trk-sum .grand { border-top: 1px solid var(--edge); padding-top: 10px; margin-top: 2px; font-family: 'Gilda Display', serif; font-size: 20px; }
+.trk-sum .grand dt { color: var(--ink); }
+.trk-sum .refund { color: #b0553a; font-size: 13px; }
+.trk-pay { display: grid; gap: 10px; justify-items: start; }
+.trk-pay p { margin: 0; font-size: 13.5px; color: var(--ink-soft); }
+.od-actions a.od-action { text-decoration: none; color: var(--ink); }
+
+@media (max-width: 700px) {
+  .trk-steps { grid-template-columns: 1fr; gap: 0; margin-top: 22px; }
+  .trk-steps::before, .trk-steps::after { display: none; }
+  .trk-steps li { grid-template-columns: 28px 1fr; grid-template-rows: auto auto; justify-items: start; text-align: left; column-gap: 14px; row-gap: 0; padding: 0 0 18px; }
+  .trk-steps li:not(:last-child)::before { content: ''; position: absolute; left: 13px; top: 28px; bottom: 0; width: 2px; background: var(--edge); }
+  .trk-steps li.done:not(:last-child)::before { background: var(--green); }
+  .trk-dot { grid-row: 1 / span 2; }
+  .trk-lbl { font-size: 14px; align-self: end; }
+  .trk-dt { min-height: 0; }
+  .trk-ship .trk-btn { margin-left: 0; width: 100%; }
+  .trk-head .trk-btn { width: 100%; }
+}

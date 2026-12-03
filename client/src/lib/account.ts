@@ -6,6 +6,7 @@ import { api } from './api'
 import type { CartItem, Order } from './types'
 
 const SESSION_KEY = 'aruna-last-order'
+const ORDER_COLS = 'id, order_no, status, payment_status, payment_method, customer, address, items, subtotal, shipping, discount, total, coupon, courier, tracking_no, awb, tracking_url, note, refunded_amount, created_at'
 
 /**
  * Kridhya fallback: create the order directly in the database when the order service
@@ -65,8 +66,10 @@ function mapRow(r: Record<string, unknown>): Order {
     discount: Number(r.discount || 0),
     coupon: r.coupon ? String(r.coupon) : undefined,
     total: Number(r.total || 0),
+    refundedAmount: Number(r.refunded_amount || 0),
     courier: r.courier ? String(r.courier) : undefined,
-    trackingNo: r.tracking_no ? String(r.tracking_no) : undefined,
+    trackingNo: r.tracking_no ? String(r.tracking_no) : r.awb ? String(r.awb) : undefined,
+    note: r.note ? String(r.note) : undefined,
     trackingUrl: r.tracking_url ? String(r.tracking_url) : undefined,
     createdAt: String(r.created_at),
   }
@@ -77,7 +80,7 @@ export async function orderByNo(orderNo: string): Promise<Order | null> {
   if (hasSupabase) {
     const { data } = await supabase()
       .from('orders')
-      .select('id, order_no, status, payment_status, payment_method, customer, address, items, subtotal, shipping, total, coupon, courier, tracking_no, tracking_url, created_at')
+      .select(ORDER_COLS)
       .eq('order_no', orderNo)
       .limit(1)
     const row = data?.[0]
@@ -87,12 +90,21 @@ export async function orderByNo(orderNo: string): Promise<Order | null> {
   return all.find((o) => o.orderNo === orderNo) || null
 }
 
+export interface TimelineEntry { status: string; at: string; note: string | null }
+
+/** Real status history for the tracking page (db/009_order_timeline.sql). [] when unavailable. */
+export async function orderTimeline(orderNo: string): Promise<TimelineEntry[]> {
+  if (!hasSupabase) return []
+  const { data, error } = await supabase().rpc('order_timeline', { p_order_no: orderNo })
+  return !error && Array.isArray(data) ? (data as TimelineEntry[]) : []
+}
+
 /** The customer's own orders, newest first (Supabase RLS scopes to the signed-in user). */
 export async function myOrders(): Promise<Order[]> {
   if (hasSupabase) {
     const { data, error } = await supabase()
       .from('orders')
-      .select('id, order_no, status, payment_status, payment_method, customer, address, items, subtotal, shipping, total, coupon, courier, tracking_no, tracking_url, created_at')
+      .select(ORDER_COLS)
       .order('created_at', { ascending: false })
       .limit(50)
     if (!error) {

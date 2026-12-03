@@ -23,6 +23,7 @@ async function call(path, init = {}) {
 
 export const rpc = (fn, args = {}) => call(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) })
 export const select = (path) => call(path)
+export const remove = (table, filter) => call(`${table}?${filter}`, { method: 'DELETE' })
 export const insert = (table, row, { upsert = false } = {}) =>
   call(table, {
     method: 'POST',
@@ -65,13 +66,8 @@ export async function currentUser(request) {
   return user?.id ? user : null
 }
 
-// Admin check: a verified user listed in public.admins.
-export async function requireAdmin(request) {
-  const user = await currentUser(request)
-  if (!user) return false
-  const rows = await select(`admins?user_id=eq.${encodeURIComponent(user.id)}&select=user_id`)
-  return rows.length > 0
-}
+// Admin checks live in adminCode.js (verifiedAdmin): listed in public.admins AND this
+// sign-in session passed the emailed code step.
 
 // Small server-only key/value store (public.integration_state — RLS on, no policies,
 // so only the service_role key can read/write it). Used to share the Shiprocket

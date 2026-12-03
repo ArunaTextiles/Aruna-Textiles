@@ -1,13 +1,21 @@
-// Admin API — requires a Supabase session JWT of a user listed in public.admins.
+// Admin API.
+//   POST /api/admin/code  { action: 'status' | 'send' | 'verify' | 'signout', code }
+//        Sign-in step 2: a 6-digit code emailed via Brevo (server/src/adminCode.js).
+// Every other route needs a VERIFIED admin session: a Supabase session of a user listed in
+// public.admins whose session also passed the emailed-code step (valid 12 hours).
 //   GET  /api/admin/orders           — latest 200 orders
 //   GET  /api/admin/custom-orders    — latest 200 custom rug requests
-//   POST /api/admin/products         — create / update a product
+//   GET  /api/admin/products         — every product (drafts too)
+//   POST /api/admin/products         — create / update a product (merges)
+//   POST /api/admin/custom-orders { id, handled } — mark a custom request handled
 //   POST /api/admin/order  { action, orderId, ... }
-//        action: status | refund | info | reconcile
+//        action: status | refund | info | reconcile | note | email
 //                create | couriers | awb | pickup | label | cancel-shipment | track | shiprocket-retry-login
 import { confirmPayment, pushToShiprocket } from '../../server/src/checkout.js'
-import { mailLive, serverReady, shiprocketLive } from '../../server/src/config.js'
-import { insert, requireAdmin, select, update } from '../../server/src/db.js'
+import { mailLive, paymentsLive, serverReady, shiprocketLive } from '../../server/src/config.js'
+import { notify } from '../../server/src/email.js'
+import { adminStatus, endSession, sendCode, verifiedAdmin, verifyCode } from '../../server/src/adminCode.js'
+import { insert, select, update } from '../../server/src/db.js'
 import { json, lastSegment, notReady, readJson } from '../../server/src/http.js'
 import { changeStatus, reconcilePayment, refundOrder, refundable, syncTracking } from '../../server/src/orders.js'
 import { assignAwb, cancelShipment, courierOptions, getLabel, requestPickup, resetLogin, trackingUrl } from '../../server/src/shiprocket.js'
@@ -26,13 +34,31 @@ const mapOrder = (o) => ({
 // Admin sees the real error message (Shiprocket / Razorpay reasons), not a generic 500.
 const guard = (fn) => async (request) => {
   if (!serverReady()) return notReady()
-  if (!(await requireAdmin(request).catch(() => false)))
-    return json({ error: 'Admins only — sign in with a Supabase account listed in public.admins.' }, 403)
+  const route = lastSegment(request)
+  if (route === 'code') return codeRoute(request)
+  const admin = await verifiedAdmin(request)
+  if (!admin) return json({ error: 'Admins only — sign in to the admin dashboard and enter the emailed code.' }, 403)
   try {
-    return await fn(request, lastSegment(request))
+    return await fn(request, route, admin)
   } catch (e) {
     console.error('[admin]', request.url, e)
     return json({ error: e?.message || 'Admin action failed' }, e?.status && e.status < 600 ? e.status : 400)
+  }
+}
+
+async function codeRoute(request) {
+  if (request.method !== 'POST') return json({ error: 'POST only' }, 405)
+  const { action, code } = await readJson(request)
+  try {
+    if (action === 'status') return json(await adminStatus(request))
+    if (action === 'send') return json(await sendCode(request))
+    if (action === 'verify') return json(await verifyCode(request, code))
+    if (action === 'signout') return json(await endSession(request))
+    return json({ error: 'Unknown action' }, 400)
+  } catch (e) {
+    if (e?.status && e.status < 600) return json({ error: e.message }, e.status)
+    console.error('[admin code]', e)
+    return json({ error: 'Could not complete the sign-in step. Please try again.' }, 500)
   }
 }
 
@@ -42,26 +68,55 @@ export const GET = guard(async (_request, route) => {
     return json({ orders: rows.map(mapOrder) })
   }
   if (route === 'custom-orders') return json({ orders: await select('custom_orders?select=*&order=created_at.desc&limit=200') })
+  if (route === 'products') {
+    const rows = await select('products?select=id,slug,status,data,updated_at&order=updated_at.desc')
+    return json({ products: rows.map((r) => ({ ...r.data, id: r.id, slug: r.slug, published: r.status === 'published', updatedAt: r.updated_at })) })
+  }
   return json({ error: 'Unknown admin route' }, 404)
 })
 
-export const POST = guard(async (request, route) => {
+export const POST = guard(async (request, route, admin) => {
   const b = await readJson(request)
 
   if (route === 'products') {
-    if (!b.slug || !b.name || b.price == null) return json({ error: 'slug, name and price are required' }, 400)
+    // create or update — merges into the stored product so fields this form doesn't
+    // edit (sizes, colours, tags, …) are kept
+    const slug = String(b.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
+    if (!slug || !String(b.name || '').trim()) return json({ error: 'Name and URL slug are required.' }, 400)
+    const price = Number(b.price)
+    if (!(price > 0)) return json({ error: 'Enter a price above ₹0.' }, 400)
+    const existing = (await select(`products?slug=eq.${encodeURIComponent(slug)}&select=id,data&limit=1`))[0]
+    if (b.isNew && existing) return json({ error: `A product with the slug “${slug}” already exists.` }, 409)
+    const str = (v) => (v == null ? undefined : String(v).trim())
     const data = {
-      name: b.name, technique: b.technique || 'Handtufted', price: Number(b.price),
-      image: b.image || '', gallery: b.gallery || [], stock: Number(b.stock ?? 1),
-      blurb: b.blurb || '', description: b.description || '', published: b.published !== false,
+      ...(existing?.data || {}),
+      name: str(b.name),
+      technique: b.technique || existing?.data?.technique || 'Handtufted',
+      category: str(b.category) || undefined,
+      price,
+      comparePrice: Number(b.comparePrice) > price ? Number(b.comparePrice) : undefined,
+      image: str(b.image) || '',
+      gallery: Array.isArray(b.gallery) ? b.gallery.map(String).filter(Boolean) : existing?.data?.gallery || [],
+      stock: Math.max(0, Math.floor(Number(b.stock ?? 0))),
+      blurb: str(b.blurb) || '',
+      description: str(b.description) || '',
+      featured: !!b.featured,
+      tags: Array.isArray(b.tags) ? b.tags : existing?.data?.tags,
+      published: b.published !== false,
     }
-    await insert('products', { id: b.id || b.slug, slug: b.slug, status: b.published === false ? 'draft' : 'published', data }, { upsert: true })
-    return json({ ok: true, slug: b.slug })
+    const status = b.published === false ? 'draft' : 'published'
+    await insert('products', { id: existing?.id || `p-${slug}`, slug, status, data, updated_at: new Date().toISOString() }, { upsert: true })
+    return json({ ok: true, slug, message: existing ? 'Product saved' : 'Product created' })
+  }
+
+  if (route === 'custom-orders') {
+    await update('custom_orders', `id=eq.${encodeURIComponent(b.id)}`, { handled: !!b.handled })
+    return json({ ok: true })
   }
 
   if (route !== 'order') return json({ error: 'Unknown admin route' }, 404)
   const { action, orderId } = b
-  const actor = request.headers.get('x-admin-email') || 'admin'
+  const actor = admin.email || 'admin'
 
   if (action === 'status') {
     await changeStatus(orderId, b.status, { note: b.note, courier: b.courier, trackingNo: b.trackingNo, actor })
@@ -71,8 +126,25 @@ export const POST = guard(async (request, route) => {
   if (action === 'reconcile') return json({ ok: true, ...(await reconcilePayment(orderId, confirmPayment)) })
   if (action === 'info') {
     const o = (await select(`orders?id=eq.${encodeURIComponent(orderId)}&select=*&limit=1`))[0]
-    const refunds = o ? await select(`refunds?order_id=eq.${o.id}&select=*&order=created_at.desc`) : []
-    return json({ ok: true, refunds, refundable: o ? await refundable(o) : 0, emails: mailLive(), shiprocket: shiprocketLive() })
+    if (!o) return json({ error: 'Order not found' }, 404)
+    const [refunds, events] = await Promise.all([
+      select(`refunds?order_id=eq.${o.id}&select=*&order=created_at.desc`).catch(() => []),
+      select(`order_events?order_id=eq.${o.id}&select=id,status,note,created_at&order=created_at.desc`).catch(() => []),
+    ])
+    return json({ ok: true, order: mapOrder(o), refunds, events, refundable: await refundable(o), emails: mailLive(), shiprocket: shiprocketLive(), payments: paymentsLive() })
+  }
+  if (action === 'note') {
+    await update('orders', `id=eq.${encodeURIComponent(orderId)}`, { admin_note: String(b.note || '').slice(0, 2000) })
+    return json({ ok: true, message: 'Note saved' })
+  }
+  if (action === 'email') {
+    const kinds = ['confirmed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled']
+    if (!kinds.includes(b.kind)) return json({ error: 'Pick an email to send.' }, 400)
+    if (!mailLive()) return json({ error: 'Emails are off — set BREVO_API_KEY and MAIL_FROM_EMAIL in Vercel.' }, 400)
+    const o = (await select(`orders?id=eq.${encodeURIComponent(orderId)}&select=*&limit=1`))[0]
+    if (!o) return json({ error: 'Order not found' }, 404)
+    await notify(b.kind, o)
+    return json({ ok: true, message: `Email sent to ${o.customer?.email || 'the customer'}` })
   }
 
   // ── Shiprocket actions ──

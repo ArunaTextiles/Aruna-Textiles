@@ -270,18 +270,6 @@
 .contact-copy p { color: rgba(246, 240, 228, .8); margin-top: 14px; max-width: 40ch; line-height: 1.7; }
 .contact-copy .hero-cta { justify-content: flex-start; }
 
-/* ---------- admin ---------- */
-.admin { min-height: 100vh; background: var(--paper); padding: 60px 0; }
-.admin h1 { font-size: clamp(28px, 4vw, 44px); }
-.admin-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 26px 0; }
-.admin-tabs button { padding: 10px 18px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; border: 1px solid var(--line); background: none; cursor: pointer; }
-.admin-tabs button.on { background: var(--ink); color: var(--cream); border-color: var(--ink); }
-.admin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.admin-table th { text-align: left; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.admin-table td { padding: 12px; border-bottom: 1px solid var(--line); }
-.admin-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.admin-form input, .admin-form select { padding: 12px 14px; border: 1px solid var(--line); background: var(--white); font: inherit; }
-.admin-form .full { grid-column: 1 / -1; }
 
 
 

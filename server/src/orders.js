@@ -1,9 +1,8 @@
 // Admin order operations: stage changes (with customer emails), refunds.
-// (Shiprocket courier actions are stubbed out until the integration is confirmed.)
 import { addEvent, getOrder, insert, rpc, select, update } from './db.js'
 import { notify } from './email.js'
 import { capturePayment, createRefund, fetchOrderPayments } from './razorpay.js'
-import { STATUS_MAP, trackAwb, trackingUrl } from './shiprocket.js'
+import { STATUS_MAP, cancelShipment, trackAwb, trackingUrl } from './shiprocket.js'
 
 export class OrderError extends Error {
   constructor(message, status = 400) {
@@ -13,6 +12,7 @@ export class OrderError extends Error {
 }
 
 const FLOW = ['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered']
+const ALL = [...FLOW, 'cancelled', 'returned']
 export const canMove = (from, to) => to === 'returned' || to === 'cancelled' || FLOW.indexOf(to) > FLOW.indexOf(from)
 const EMAIL_ON = { shipped: 'shipped', out_for_delivery: 'out_for_delivery', delivered: 'delivered', cancelled: 'cancelled' }
 
@@ -20,6 +20,11 @@ const EMAIL_ON = { shipped: 'shipped', out_for_delivery: 'out_for_delivery', del
 export async function changeStatus(orderId, status, { note = '', courier, trackingNo, trackingUrl: url, actor } = {}) {
   const o = await getOrder(`id=eq.${encodeURIComponent(orderId)}`)
   if (!o) throw new OrderError('Order not found', 404)
+  if (!ALL.includes(status)) throw new OrderError('Unknown order status.')
+  if (o.status === status) throw new OrderError(`The order is already “${status.replace(/_/g, ' ')}”.`)
+  if (['cancelled', 'returned'].includes(o.status)) throw new OrderError('This order is closed and can no longer change.')
+  if (o.status === 'awaiting_payment' && status !== 'cancelled') throw new OrderError('This order is not paid yet. Use “Check with Razorpay” or wait for the payment.')
+  if (!canMove(o.status, status)) throw new OrderError('Orders can only move forward (or be cancelled / returned).')
   if (status === 'shipped' && !(courier || o.courier)) throw new OrderError('Add the courier name before marking the order as shipped.')
   const patch = {}
   if (courier) patch.courier = courier
@@ -27,6 +32,15 @@ export async function changeStatus(orderId, status, { note = '', courier, tracki
   if (url) patch.tracking_url = url
   if (Object.keys(patch).length) await update('orders', `id=eq.${o.id}`, patch)
 
+  // cancelling before dispatch also cancels the Shiprocket shipment (best effort, logged)
+  if (status === 'cancelled' && o.shiprocket_order_id && !['shipped', 'out_for_delivery', 'delivered'].includes(o.status)) {
+    try {
+      await cancelShipment(o.shiprocket_order_id)
+      await addEvent(o.id, o.status, 'Shiprocket shipment cancelled')
+    } catch (e) {
+      await addEvent(o.id, o.status, `Shiprocket: could not cancel the shipment - ${e.message}`).catch(() => {})
+    }
+  }
   const res = await rpc('server_set_order_status', { p_order: o.id, p_status: status, p_note: note ? `${note}${actor ? ` (${actor})` : ''}` : actor ? `by ${actor}` : null })
   if (res.from !== res.to && EMAIL_ON[status]) {
     const fresh = await getOrder(`id=eq.${o.id}`)

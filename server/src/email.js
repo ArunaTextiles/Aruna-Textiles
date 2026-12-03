@@ -48,8 +48,17 @@ ${o.items.map((i) => `<tr><td style="padding:10px 0;border-bottom:1px solid #E7D
 <tr><td style="padding:8px 0;color:#8A7A66;">Shipping</td><td style="padding:8px 0;text-align:right;color:#8A7A66;">${o.shipping ? inr(o.shipping) : 'Free'}</td></tr>
 <tr><td style="padding:8px 0;font-weight:bold;">Total</td><td style="padding:8px 0;text-align:right;font-weight:bold;">${inr(o.total)}</td></tr></table>`
 
-const trackLink = (o) => `${config.siteUrl}/track-order?order=${encodeURIComponent(o.order_no)}`
+const trackLink = (o) => `${config.siteUrl}/order/${encodeURIComponent(o.order_no)}`
 const first = (o) => esc(String(o.customer?.name || '').split(' ')[0] || 'there')
+
+// Admin sign-in step 2 (server/src/adminCode.js)
+export const adminCodeEmail = (code, minutes) => ({
+  subject: `${code} is your Aruna Textile admin sign-in code`,
+  html: shell('Your admin sign-in code', `<p>Someone signed in to the Aruna Textile admin dashboard with your password. To finish signing in, enter this code:</p>
+<p style="margin:24px 0;font-family:Georgia,serif;font-size:36px;letter-spacing:12px;color:#1E1812;text-align:center;">${esc(code)}</p>
+<p>The code works once and expires in ${minutes} minutes.</p>
+<p style="color:#A24E2A;">If this wasn’t you, don’t share the code — change your password straight away (Supabase &gt; Authentication &gt; Users).</p>`),
+})
 
 // ── templates ──
 export const templates = {

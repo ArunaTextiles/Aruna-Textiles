@@ -76,6 +76,7 @@ export interface Order {
   discount?: number
   total: number
   coupon?: string
+  refundedAmount?: number
   courier?: string
   trackingNo?: string
   trackingUrl?: string

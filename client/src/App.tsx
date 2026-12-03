@@ -23,7 +23,7 @@ const Account = lazy(() => import('./pages/Account'))
 const ResetPassword = lazy(() => import('./pages/ResetPassword'))
 const OrderDetail = lazy(() => import('./pages/OrderDetail'))
 const Contact = lazy(() => import('./pages/Contact'))
-const Admin = lazy(() => import('./pages/Admin'))
+const AdminApp = lazy(() => import('./admin/AdminApp'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
 function RouteFallback() {
@@ -86,8 +86,10 @@ export default function App() {
     window.scrollTo(0, 0)
   }, [pathname, hash])
 
-  const showNav = !['/admin'].includes(pathname)
-  const showFooter = !['/admin'].includes(pathname)
+  // the admin dashboard is its own full-screen app (no store header / footer / bag)
+  const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/')
+  const showNav = !isAdmin
+  const showFooter = !isAdmin
 
   return (
     <AuthProvider>
@@ -105,13 +107,13 @@ export default function App() {
           <Route path="/account/reset" element={<ResetPassword />} />
           <Route path="/order/:orderNo" element={<OrderDetail />} />
           <Route path="/contact" element={<Contact />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/*" element={<AdminApp />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
         {showFooter && <Footer />}
-        <CartDrawer />
-        <AuthToast />
+        {!isAdmin && <CartDrawer />}
+        {!isAdmin && <AuthToast />}
       </CartProvider>
     </AuthProvider>
   )
