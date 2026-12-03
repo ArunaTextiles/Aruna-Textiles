@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { adminSignOut, adminStatus, admin, type AdminOrder } from './api'
-import { Icon, I, cx } from './ui'
+import { BrandMark, Icon, I, cx } from './ui'
 import Login from './Login'
 import Dashboard from './pages/Dashboard'
 import Orders from './pages/Orders'
@@ -87,9 +87,8 @@ function Shell({ email, onSignOut }: { email: string; onSignOut: () => void }) {
   return (
     <div className="a-shell">
       <aside className={cx('a-side', open && 'is-open')}>
-        <Link to="/admin" className="a-side__brand">
-          <img src="/images/brand/aruna-logo-clear.png" alt="" />
-          <span>Admin</span>
+        <Link to="/admin" className="a-side__brand" aria-label="Aruna Textiles admin — overview">
+          <BrandMark size="md" label="Admin dashboard" />
         </Link>
         <nav className="a-side__nav">
           {NAV.map((n) => (
@@ -110,7 +109,7 @@ function Shell({ email, onSignOut }: { email: string; onSignOut: () => void }) {
       <div className="a-main">
         <header className="a-top">
           <button className="a-top__menu" aria-label="Open menu" onClick={() => setOpen(true)}><Icon d={I.menu} size={20} /></button>
-          <img src="/images/brand/aruna-logo-clear.png" alt="Aruna Textile" className="a-top__logo" />
+          <Link to="/admin" className="a-top__brand" aria-label="Overview"><BrandMark size="sm" /></Link>
         </header>
         <main className="a-page">
           <Routes>

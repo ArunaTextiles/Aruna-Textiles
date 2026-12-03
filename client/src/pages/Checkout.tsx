@@ -8,7 +8,7 @@ import { openRazorpay, type RzpSuccess } from '../lib/razorpay'
 import { findCoupon, couponDiscount } from '../lib/coupons'
 import { lookupPin } from '../lib/pincode'
 import { storeConfig, DEFAULT_STORE } from '../lib/storeConfig'
-import { rememberOrder, placeOrderDirect, loadProfile, saveProfile, accessToken } from '../lib/account'
+import { rememberOrder, loadProfile, saveProfile, accessToken } from '../lib/account'
 import SignIn from '../components/SignIn'
 import type { Order } from '../lib/types'
 
@@ -280,27 +280,13 @@ export default function Checkout() {
       setPlacing(false)
       return finish({ ...base, orderNo, total: serverTotal, discount: serverDiscount, coupon: serverCoupon })
     } catch (err) {
-      // 2) order service unreachable
-      if (payment === 'cod' && hasSupabase) {
-        // Kridhya fallback: place the order directly in the database (no payment taken;
-        // the team confirms it). Real order, real tracking — never a fake.
-        try {
-          const orderNo = await placeOrderDirect({
-            customer: { name: form.name, email: form.email, phone: form.phone },
-            address: { line1: form.address, line2: form.address2, city: form.city, state: form.state, pin },
-            items: bagItems.map((i) => ({ slug: i.productSlug, size: i.size, qty: i.qty })),
-            note: '',
-            payment: 'cod',
-            shipping,
-            discount,
-            coupon: discount ? applied.toUpperCase() : undefined,
-            userId: user?.id,
-          })
-          setPlacing(false)
-          return finish({ ...base, orderNo, status: 'placed' })
-        } catch {
-          /* fall through to the error message */
-        }
+      // Orders are only ever created by the server (prices, stock, shipping, COD rules and
+      // payment are all checked there). No direct-to-database fallback: it bypassed those checks.
+      const msg = (err as Error)?.message || ''
+      const serverSaid = msg && !/took too long|Failed to fetch|NetworkError|HTTP 5\d\d/i.test(msg)
+      if (serverSaid) {
+        setPlacing(false)
+        return setFail(msg)
       }
       setPlacing(false)
       if (payment === 'online') {

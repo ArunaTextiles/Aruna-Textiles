@@ -151,7 +151,21 @@ const splitName = (full) => {
 }
 
 /** Create the order in Shiprocket (appears under Orders > New there). */
+// secure shipment: the declared value (and so the COD amount the courier collects) must
+// equal the order total — checked before anything is sent to Shiprocket
+export function shipmentValue(order) {
+  const subTotal = (order.items || []).reduce((n, i) => n + Number(i.price) * Number(i.qty), 0)
+  const shipping = Number(order.shipping || 0)
+  const discount = Number(order.discount || 0)
+  const declared = subTotal + shipping - discount
+  if (Math.round(declared) !== Math.round(Number(order.total))) {
+    throw new Error(`order value check failed (items ₹${subTotal} + shipping ₹${shipping} − discount ₹${discount} ≠ total ₹${order.total}) — not sent`)
+  }
+  return { subTotal, shipping, discount }
+}
+
 export async function createShipment(order) {
+  const value = shipmentValue(order)
   const { first, last } = splitName(order.customer?.name)
   const a = order.address || {}
   const units = (order.items || []).reduce((n, i) => n + Number(i.qty || 0), 0)
@@ -180,8 +194,12 @@ export async function createShipment(order) {
       hsn: 5702, // carpets & rugs
     })),
     payment_method: order.payment_method === 'cod' ? 'COD' : 'Prepaid',
-    shipping_charges: order.shipping || 0,
-    sub_total: order.total,
+    // Shiprocket's order value = sub_total + shipping_charges − total_discount, which must equal
+    // our order total — for COD that is exactly what the courier collects. (Before, the full
+    // total was sent as sub_total AND shipping was added on top, over-collecting on COD.)
+    sub_total: value.subTotal,
+    shipping_charges: value.shipping,
+    total_discount: value.discount,
     length: config.shiprocket.box.length,
     breadth: config.shiprocket.box.breadth,
     height: config.shiprocket.box.height,

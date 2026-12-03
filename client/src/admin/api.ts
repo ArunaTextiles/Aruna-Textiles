@@ -131,7 +131,9 @@ export const admin = {
   action: <T = { ok: boolean; message?: string }>(orderId: string, action: string, extra: Record<string, unknown> = {}) =>
     call<T & { message?: string }>('order', { body: { orderId, action, ...extra } }),
   products: () => call<{ products: AdminProduct[] }>('products').then((r) => r.products),
-  saveProduct: (p: Partial<AdminProduct> & { isNew?: boolean }) => call<{ ok: boolean; slug: string; message: string }>('products', { body: p }),
+  saveProduct: (p: Partial<AdminProduct> & { isNew?: boolean; removedImages?: string[] }) => call<{ ok: boolean; slug: string; message: string }>('products', { body: p }),
+  deleteProduct: (slug: string) => call<{ ok: boolean; message: string }>('products', { body: { action: 'delete', slug } }),
+  uploadImage,
   requests: () => call<{ orders: CustomRequest[] }>('custom-orders').then((r) => r.orders),
   markRequest: (id: string, handled: boolean) => call('custom-orders', { body: { id, handled } }),
 }
@@ -143,3 +145,35 @@ export const storeConfig = () => fetch(`${BASE}/api/store/config`).then((r) => r
 export const inr = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN')}`
 export const when = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 export const day = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+
+// ── product photos ──
+// Photos are resized in the browser (max 2000 px, WebP) and uploaded straight to Supabase
+// Storage through a one-time signed slot from /api/admin/products — only a verified admin gets one.
+const MAX_SIDE = 2000
+
+async function shrink(file: File): Promise<Blob> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return file
+  try {
+    const bmp = await createImageBitmap(file)
+    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(bmp.width * k)
+    canvas.height = Math.round(bmp.height * k)
+    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', 0.86))
+    return blob && blob.size < file.size ? blob : file
+  } catch {
+    return file
+  }
+}
+
+async function uploadImage(slug: string, file: File): Promise<string> {
+  if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) throw new Error(`${file.name}: use a JPG, PNG, WebP or AVIF photo.`)
+  if (file.size > 25 * 1024 * 1024) throw new Error(`${file.name} is larger than 25 MB.`)
+  const blob = await shrink(file)
+  const type = blob.type || file.type
+  const slot = await call<{ path: string; token: string; bucket: string; publicUrl: string }>('products', { body: { action: 'upload-url', slug, contentType: type } })
+  const { error } = await supabase().storage.from(slot.bucket).uploadToSignedUrl(slot.path, slot.token, blob, { contentType: type, cacheControl: '31536000' })
+  if (error) throw new Error(`${file.name}: upload failed (${error.message}).`)
+  return slot.publicUrl
+}

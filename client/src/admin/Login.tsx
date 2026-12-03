@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState, type FormEvent } from 'react'
 import { adminSignOut, forgotPassword, passwordProblem, resendCode, resetPassword, signInWithPassword, verifyCode } from './api'
-import { Button } from './ui'
+import { BrandMark, Button } from './ui'
 
 // Admin sign-in (same flow as the Kridhya reference):
 //   1. email + password  → if correct, a 6-digit code is emailed (Brevo)
@@ -159,7 +159,7 @@ export default function Login({ pendingCode, onVerified }: { pendingCode?: boole
     <div className="a-login">
       <a href="/" className="a-login__back">← Back to website</a>
       <div className="a-login__card">
-        <img src="/images/brand/aruna-logo-clear.png" alt="Aruna Textile" className="a-login__logo" />
+        <BrandMark size="lg" />
         <p className="a-kicker">Admin dashboard</p>
         <h1>{t.title}</h1>
         {t.lead && <p className="a-login__note a-login__lead a-login__intro">{t.lead}</p>}

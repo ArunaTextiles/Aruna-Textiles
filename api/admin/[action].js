@@ -8,7 +8,9 @@
 //   GET  /api/admin/orders           — latest 200 orders
 //   GET  /api/admin/custom-orders    — latest 200 custom rug requests
 //   GET  /api/admin/products         — every product (drafts too)
-//   POST /api/admin/products         — create / update a product (merges)
+//   POST /api/admin/products         — create / update a product (merges; removed photos are deleted)
+//   POST /api/admin/products { action:'upload-url', slug, contentType } — signed photo upload slot
+//   POST /api/admin/products { action:'delete', slug } — delete a product + its uploaded photos
 //   POST /api/admin/custom-orders { id, handled } — mark a custom request handled
 //   POST /api/admin/order  { action, orderId, ... }
 //        action: status | refund | info | reconcile | note | email
@@ -17,7 +19,8 @@ import { confirmPayment, pushToShiprocket } from '../../server/src/checkout.js'
 import { mailLive, paymentsLive, serverReady, shiprocketLive } from '../../server/src/config.js'
 import { notify } from '../../server/src/email.js'
 import { CodeError, adminStatus, endSession, forgotPassword, resetPassword, sendCode, verifiedAdmin, verifyCode } from '../../server/src/adminCode.js'
-import { insert, select, update } from '../../server/src/db.js'
+import { insert, remove, select, update } from '../../server/src/db.js'
+import { deleteImages, listProductFiles, signedUpload } from '../../server/src/storage.js'
 import { json, lastSegment, notReady, readJson } from '../../server/src/http.js'
 import { changeStatus, reconcilePayment, refundOrder, refundable, syncTracking } from '../../server/src/orders.js'
 import { assignAwb, cancelShipment, courierOptions, getLabel, requestPickup, resetLogin, trackingUrl } from '../../server/src/shiprocket.js'
@@ -83,6 +86,22 @@ export const GET = guard(async (_request, route) => {
 export const POST = guard(async (request, route, admin) => {
   const b = await readJson(request)
 
+  if (route === 'products' && b.action === 'upload-url') {
+    // one-time signed slot; the browser uploads the photo straight to Supabase Storage
+    return json({ ok: true, ...(await signedUpload(b.slug, b.contentType)) })
+  }
+  if (route === 'products' && b.action === 'delete') {
+    const slug = String(b.slug || '')
+    const row = (await select(`products?slug=eq.${encodeURIComponent(slug)}&select=id,data&limit=1`))[0]
+    if (!row) return json({ error: 'Product not found.' }, 404)
+    await remove('products', `slug=eq.${encodeURIComponent(slug)}`)
+    // its uploaded photos go too (original site images are never touched); past orders keep
+    // their own copy of the name, price and photo, so order history is unaffected
+    const urls = [row.data?.image, ...(row.data?.gallery || []), ...(await listProductFiles(slug))]
+    const removed = await deleteImages(urls)
+    return json({ ok: true, message: `“${row.data?.name || slug}” deleted${removed ? ` with ${removed} photo${removed === 1 ? '' : 's'}` : ''}.` })
+  }
+
   if (route === 'products') {
     // create or update — merges into the stored product so fields this form doesn't
     // edit (sizes, colours, tags, …) are kept
@@ -110,7 +129,12 @@ export const POST = guard(async (request, route, admin) => {
       published: b.published !== false,
     }
     const status = b.published === false ? 'draft' : 'published'
+    if (!data.image) return json({ error: 'Add at least one photo.' }, 400)
     await insert('products', { id: existing?.id || `p-${slug}`, slug, status, data, updated_at: new Date().toISOString() }, { upsert: true })
+    // photos removed in the editor are deleted from storage once the save has succeeded
+    const kept = new Set([data.image, ...(data.gallery || [])])
+    const dropped = [existing?.data?.image, ...(existing?.data?.gallery || []), ...(Array.isArray(b.removedImages) ? b.removedImages : [])].filter((u) => u && !kept.has(u))
+    if (dropped.length) await deleteImages(dropped).catch(() => 0)
     return json({ ok: true, slug, message: existing ? 'Product saved' : 'Product created' })
   }
 

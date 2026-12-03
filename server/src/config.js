@@ -40,11 +40,21 @@ export const config = {
     password: env('SHIPROCKET_PASSWORD'),
     pickupLocation: env('SHIPROCKET_PICKUP_LOCATION', 'Primary'), // pickup address nickname in Shiprocket
     pickupPincode: env('SHIPROCKET_PICKUP_PINCODE'),
-    autoAwb: env('SHIPROCKET_AUTO_AWB', 'false') === 'true', // assign courier + AWB right after the order reaches Shiprocket
-    autoPickup: env('SHIPROCKET_AUTO_PICKUP', 'false') === 'true', // and request pickup
+    // Automatic fulfilment (default ON): right after a verified payment / COD order the
+    // order goes to Shiprocket, the best courier is assigned (AWB) and pickup is booked.
+    // Set SHIPROCKET_AUTO_AWB=false / SHIPROCKET_AUTO_PICKUP=false to do those by hand.
+    autoAwb: env('SHIPROCKET_AUTO_AWB', 'true') !== 'false',
+    autoPickup: env('SHIPROCKET_AUTO_PICKUP', 'true') !== 'false',
     webhookToken: env('SHIPROCKET_WEBHOOK_TOKEN'), // x-api-key the Shiprocket webhook must send
     weightPerItemKg: num('SHIP_WEIGHT_PER_ITEM_KG', 1.5), // a packed rug is a heavy, bulky parcel
     box: { length: num('SHIP_BOX_LENGTH_CM', 120), breadth: num('SHIP_BOX_BREADTH_CM', 80), height: num('SHIP_BOX_HEIGHT_CM', 10) },
+  },
+
+  // Automatic order processing: a paid (verified) or COD order is confirmed on its own.
+  // AUTO_CONFIRM_COD=false keeps COD orders at "New" until the team confirms them by hand.
+  autoConfirm: {
+    online: env('AUTO_CONFIRM_PAID', 'true') !== 'false',
+    cod: env('AUTO_CONFIRM_COD', 'true') !== 'false',
   },
 
   // Unpaid online orders are held (stock reserved) for this long before the cron expires them

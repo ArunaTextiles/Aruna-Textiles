@@ -120,3 +120,20 @@ export const I = {
   plus: 'M12 5v14M5 12h14',
   check: 'M5 12l5 5L20 7',
 }
+
+// Aruna brand block — same as the email header: real logo (brand colours untouched, so it always
+// sits on a light surface), a brass ◆ ornament and the tagline.
+//   size 'lg' → sign-in card · 'md' → sidebar panel · 'sm' → phone top bar (logo + tagline only)
+export function BrandMark({ size = 'md', label }: { size?: 'sm' | 'md' | 'lg'; label?: string }) {
+  return (
+    <div className={`a-brand a-brand--${size}`}>
+      <img src="/images/brand/aruna-logo-clear.png" alt="Aruna Textiles" className="a-brand__logo" />
+      {size !== 'sm' && (
+        <span className="a-brand__orn" aria-hidden="true"><i /><b>◆</b><i /></span>
+      )}
+      {/* breaks only at the dot: one line when there's room, two tidy lines when not */}
+      <span className="a-brand__tag"><span>Handwoven rugs &amp; carpets</span><span className="a-brand__sep"> · </span><span>Panipat, India</span></span>
+      {label && <span className="a-brand__label">{label}</span>}
+    </div>
+  )
+}

@@ -35,7 +35,11 @@ security rule) and the API (`verifiedAdmin`) both require the emailed-code step.
 3. `db/008_seed_catalog.sql` — catalogue (or `node server/scripts/seed-catalog.mjs`)
 4. `db/009_order_timeline.sql` — real order timeline for the customer tracking page
 5. `db/010_admin_login_code.sql` — admin 2-step sign-in + admin forgot password
-6. Make yourself an admin: create the user in **Authentication → Users → Add user** (tick
+6. **`db/011_secure_payments.sql` — REQUIRED for security**: payment amount check + makes the
+   server-only database functions (mark paid, change status, create order…) callable by the
+   server only. Before this, the public website key could call them. The last query it runs
+   should show `false` in every column.
+7. Make yourself an admin: create the user in **Authentication → Users → Add user** (tick
    *Auto Confirm*), then
    ```sql
    insert into public.admins (user_id) select id from auth.users where lower(email) = lower('you@example.com') on conflict do nothing;
@@ -84,11 +88,27 @@ store charges a flat ₹499 shipping (free above ₹25,000) and you ship manuall
 
 Check: `https://www.arunatextiles.com/api/health` → `{"ok":true,"ready":true,…}`.
 
+## Automatic order processing
+After a **verified** payment (or a new COD order) the order runs itself:
+**New → Confirmed** (auto) → sent to **Shiprocket** → best courier + AWB assigned → pickup booked →
+**Packed**. Courier scans then move it to **Shipped → Out for delivery → Delivered** (Shiprocket
+webhook; the daily cron catches missed updates and retries anything that got stuck). Customers are
+emailed at each stage. Every step is on the order timeline; any step can also be done by hand.
+
+Payment is verified before anything ships: Razorpay signature (HMAC) → payment fetched from Razorpay
+and matched to our Razorpay order → captured → **amount and currency must equal the order total**
+(a mismatch is held for review, never shipped, and `ADMIN_NOTIFY_EMAIL` is alerted). Only paid
+(verified) or COD orders can reach the courier, and the shipment's declared value — the COD amount —
+must equal the order total.
+
+Switches (Vercel env, all default on): `AUTO_CONFIRM_PAID`, `AUTO_CONFIRM_COD` (set `false` to
+confirm COD orders by hand), `SHIPROCKET_AUTO_AWB`, `SHIPROCKET_AUTO_PICKUP`.
+
 ## Admin dashboard — `/admin`
 Overview (revenue, orders to fulfil, setup status) · Orders (views, search, CSV export) ·
 Order detail (move through stages with customer emails, Shiprocket create/courier/AWB/pickup/
 label/tracking, Razorpay payment check + full/partial refunds, invoice, internal note, resend
-emails, timeline) · Products (create/edit, stock, publish) · Custom requests.
+emails, timeline) · Products (create, edit, delete; upload / reorder / remove photos — stored in the `aruna-images` bucket under `products/`; stock; publish) · Custom requests.
 
 ## Local development
 ```bash
